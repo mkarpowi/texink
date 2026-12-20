@@ -10,6 +10,7 @@
 In the editor
   ^S  save, and make the PDF in the background
   ^P  save, make the PDF, and open it
+  ^R  read it in the PDF's own type, with figures, in the browser; it follows you
   ^E  go to the next LaTeX error
   ^O  chapters and sections (press ^O again for all documents)
   ^T  show or hide the LaTeX: preamble, notes, comments
@@ -26,7 +27,7 @@ The paragraph you are in shows its LaTeX; the others read as plain text.
 
 Settings: ~/.config/ink/config
 """
-import base64, bisect, codecs, configparser, fcntl, functools, glob, hashlib, json, os
+import base64, bisect, codecs, configparser, fcntl, functools, glob, hashlib, http.server, json, os
 import re, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
 
 HOME = os.path.expanduser("~")
@@ -196,10 +197,10 @@ def make_view(lines, cfg, full):
 
 # ---------------------------------------------------------------- showing LaTeX as text
 
-BOLD, ITAL, DIM, MATH, UNDER = 1, 2, 4, 8, 16
+BOLD, ITAL, DIM, MATH, UNDER, SMALL = 1, 2, 4, 8, 16, 32
 SGR = ((BOLD, "1"), (ITAL, "3"), (DIM, "2"), (MATH, "36"), (UNDER, "4"))
-WRAPPERS = {"emph": ITAL, "textit": ITAL, "textsl": ITAL, "textbf": BOLD, "textsc": 0, "texttt": 0,
-            "textrm": 0, "textsf": 0, "text": 0, "spaced": 0, "mbox": 0, "title": BOLD | UNDER,
+WRAPPERS = {"emph": ITAL, "textit": ITAL, "textsl": ITAL, "textbf": BOLD, "textsc": SMALL, "texttt": 0,
+            "textrm": 0, "textsf": 0, "text": 0, "spaced": SMALL, "mbox": 0, "title": BOLD | UNDER,
             "author": 0}
 SOLID = {"label", "ref", "cref", "Cref", "eqref", "pageref", "autoref", "begin", "end", "input",
          "include", "includegraphics", "bibliography", "bibliographystyle", "vspace", "hspace",
@@ -1001,6 +1002,582 @@ def clean(s):
     return "".join(map(safe, s))
 
 
+# ---------------------------------------------------------------- the page, in the browser
+
+LAYOUT = re.compile(r"\\(?:centering|noindent|small|footnotesize|par|smallskip|medskip|bigskip|maketitle|newpage|"
+                    r"clearpage|begingroup|endgroup|mainmatter|frontmatter|backmatter|tableofcontents|nopagebreak|pagebreak)(?![A-Za-z])")
+SILENT = re.compile(r"(?:\\(?:addcontentsline|markboth|markright|setcounter|addtocounter|renewcommand|newcommand|color|label|"
+                    r"vspace|hspace|bibliographystyle)\*?(?:\[[^\]]*\])*(?:\{(?:[^{}]|\{[^{}]*\})*\})+\s*)")
+REF = re.compile(r"\\([cC]ref|ref|eqref|autoref|pageref)\*?\{([^}]*)\}")
+FLOATS = {"figure", "figure*", "table", "table*", "wrapfigure"}
+GRAPHIC = re.compile(r"\\includegraphics\*?(?:\[[^\]]*\])?\{([^}]*)\}")
+html = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def preamble(root):
+    return slurp(root).split("\\begin{document}")[0]
+
+
+def read_aux(path, seen=None):
+    """{label: (number, kind)} as of the last PDF."""
+    seen, out = seen if seen is not None else set(), {}
+    if path in seen:
+        return out
+    seen.add(path)
+    for l in slurp(path).split("\n"):
+        m = re.match(r"\\newlabel\{(.+?)@cref\}\{\{\[([a-z]+)\]\[[^\]]*\]\[[^\]]*\]([^}]*)\}", l)
+        if m:
+            out[m[1]] = (m[3], m[2])
+            continue
+        m = re.match(r"\\newlabel\{([^}]+)\}\{\{([^{}]*)\}", l)
+        if m:
+            out.setdefault(m[1], (m[2], ""))
+        m = re.match(r"\\@input\{([^}]+)\}", l)
+        if m:
+            out.update(read_aux(os.path.join(os.path.dirname(path), m[1]), seen))
+    return out
+
+
+class Press:
+    """Typesets formulas and figures with the document's own preamble, and keeps the pictures."""
+    SHIP = r"""
+\begin{document}
+\makeatletter
+\ifdefined\nopagecolor\nopagecolor\fi
+\hoffset=-1in \voffset=-1in
+\let\inkcolor\current@color
+\def\inkset{\let\current@color\inkcolor\set@color}
+\def\inktight{\abovedisplayskip=0pt\belowdisplayskip=0pt\abovedisplayshortskip=0pt\belowdisplayshortskip=0pt
+  \topsep=0pt\partopsep=0pt\parskip=0pt}
+\ifdefined\pdfpagewidth\else\let\pdfpagewidth\pagewidth\let\pdfpageheight\pageheight\fi
+\def\inkship#1{\dimen0=\wd0 \advance\dimen0 4pt \dimen2=\ht0 \advance\dimen2 \dp0 \advance\dimen2 4pt
+  \pdfpagewidth=\dimen0 \pdfpageheight=\dimen2
+  \typeout{INKDONE:#1:\the\wd0:\the\ht0:\the\dp0:\f@size}%
+  \shipout\vbox{\kern2pt\hbox{\kern2pt\box0\kern2pt}\kern2pt}}
+\renewenvironment{figure}[1][]{\def\@captype{figure}}{\par}
+\renewenvironment{table}[1][]{\def\@captype{table}}{\par}
+\makeatother
+"""
+    FACES = ("", "\\itshape", "\\bfseries", "\\bfseries\\itshape")
+
+    def __init__(self, root, changed):
+        self.root, self.changed, self.base = root, changed, os.path.dirname(root)
+        self.dir = os.path.join(STATE, "page")
+        os.makedirs(self.dir, exist_ok=True)
+        self.have, self.want, self.more, self.busy = {}, {}, threading.Condition(), False
+        self.head = preamble(root)
+        styles = "".join(slurp(f) for f in sorted(glob.glob(glob.escape(self.base) + "/*.sty")))
+        self.id = hashlib.sha1((self.SHIP + self.head + styles).encode("utf-8", "surrogateescape")).hexdigest()
+        colour = lambda n, d: (re.findall(r"\\definecolor\{%s\}\{HTML\}\{(\w{6})\}" % n, self.head + styles) or [d])[-1]
+        self.paper, self.ink = colour("paper", "FFFFFF"), colour("ink", "1A1A1A")
+        self.book = "{bookstyle}" in self.head
+        self.capital = "capitalise" in self.head
+        self.fonts = [self.get("font", f) for f in self.FACES]
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def get(self, kind, src):
+        """The picture as a dict; None while it is being made; False if LaTeX could not."""
+        stamp = ""
+        for g in GRAPHIC.findall(src):
+            for f in glob.glob(glob.escape(os.path.join(self.base, g)) + "*"):
+                stamp += f"{f}{os.path.getmtime(f)}"
+        key = hashlib.sha1(f"{self.id}\0{kind}\0{src}\0{stamp}".encode("utf-8", "surrogateescape")).hexdigest()[:20]
+        if key not in self.have:
+            try:
+                with open(os.path.join(self.dir, key + ".json")) as f:
+                    self.have[key] = json.load(f)
+            except (OSError, ValueError):
+                if not self.sound(src):
+                    return False
+                with self.more:
+                    self.want[key] = (kind, src)
+                    self.more.notify()
+                return None
+        return self.have[key]
+
+    @staticmethod
+    def sound(s):
+        """Half-typed LaTeX is not worth a run."""
+        t = re.sub(r"\\.", "", s, flags=re.S)
+        return t.count("{") == t.count("}") and sorted(re.findall(r"\\begin\{(.*?)\}", s)) == sorted(re.findall(r"\\end\{(.*?)\}", s))
+
+    def run(self):
+        while True:
+            with self.more:
+                while not self.want:
+                    self.more.wait()
+            time.sleep(0.6)  # let the typing settle
+            with self.more:
+                jobs, self.want, self.busy = self.want, {}, True
+            try:
+                self.typeset(list(jobs.items()))
+            except Exception as e:  # the page must never disturb the editor
+                for k in jobs:
+                    self.have.setdefault(k, False)
+                self.trouble = str(e)
+            self.busy = False
+            self.changed()
+
+    def typeset(self, jobs, again=True):
+        work = os.path.join(self.dir, "work")
+        os.makedirs(work, exist_ok=True)
+        tex = [self.head, "\n\\nofiles", self.SHIP]
+        for n, (_, (kind, src)) in enumerate(jobs):
+            if kind == "font":
+                body = "\\hbox{%s Ink}" % src
+            elif kind == "line":
+                body = "\\hbox{\\inkset\\mathsurround=0pt %s}" % src
+            elif kind == "wide":  # a float or a list, set to the width of the text
+                body = "\\hbox{\\begin{minipage}{\\textwidth}\\inkset\\inktight\n%s\n\\end{minipage}}" % src
+            tex.append("\\typeout{INKNEXT:%d}\n\\setbox0=%s\\inkship{%d}\n" % (n, body, n))
+        tex.append("\\csname @@end\\endcsname\n\\end{document}\n")
+        with open(os.path.join(work, "page.tex"), "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write("".join(tex))
+        flags = latexmk(self.root)
+        engine = "lualatex" if "-lualatex" in flags else "xelatex" if "-xelatex" in flags else "pdflatex"
+        env = dict(os.environ, TEXINPUTS=f".:{self.base}:" + os.environ.get("TEXINPUTS", ""), max_print_line="2000")
+        pdf = os.path.join(work, "page.pdf")
+        if os.path.exists(pdf):
+            os.unlink(pdf)
+        subprocess.run([engine, "-interaction=nonstopmode", "page.tex"], cwd=work, env=env, timeout=180,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        at, bad, done = None, set(), {}
+        for l in slurp(os.path.join(work, "page.log")).split("\n"):
+            if l.startswith("INKNEXT:"):
+                at = int(l[8:])
+            elif l.startswith("! ") and at is not None:
+                bad.add(at)
+            elif l.startswith("INKDONE:"):
+                n, w, h, d, size = l[8:].split(":")
+                done[int(n)] = [float(x.removesuffix("pt")) / float(size) for x in (w, h, d)] + [4 / float(size)]
+        shipped = sorted(done)
+        for n, (key, (kind, src)) in enumerate(jobs):
+            if n not in done or n in bad or not os.path.exists(pdf):
+                if n not in done and n not in bad and again and len(jobs) > 1:
+                    with self.more:
+                        self.want.setdefault(key, (kind, src))  # lost because of another one: try again
+                else:
+                    self.have[key] = False
+                continue
+            page = str(shipped.index(n) + 1)
+            if kind == "font":
+                told = subprocess.run(["pdffonts", "-f", page, "-l", page, pdf], capture_output=True, text=True).stdout
+                name = told.split("\n")[2].split()[0].split("+")[-1] if told.count("\n") > 2 else ""
+                file = next((p for x in (name, name.lower()) if x for p in [subprocess.run(
+                    ["kpsewhich", x + ".otf"], capture_output=True, text=True).stdout.strip()] if p), "")
+                r = {"name": name, "file": file}
+            else:
+                name = os.path.join(self.dir, key)
+                subprocess.run(["pdftocairo", "-svg", "-f", page, "-l", page, pdf, name + ".svg"], check=True)
+                ext = ".svg"
+                if os.path.getsize(name + ".svg") > 400000:  # thousands of dots: a fine picture is lighter
+                    subprocess.run(["pdftocairo", "-png", "-transp", "-singlefile", "-r", "400", "-f", page, "-l", page,
+                                    pdf, name], check=True)
+                    os.unlink(name + ".svg")
+                    ext = ".png"
+                w, h, d, pad = done[n]
+                r = {"src": key + ext, "w": w, "h": h, "d": d, "pad": pad}
+            with open(os.path.join(self.dir, key + ".json"), "w") as f:
+                json.dump(r, f)
+            self.have[key] = r
+
+
+class Leaf:
+    """One state of the text, as HTML blocks."""
+    def __init__(self, items, row, col, press, labels, kept):
+        self.items, self.row, self.col, self.press, self.labels, self.kept = items, row, col, press, labels, kept
+        self.blocks, self.number = [], 0
+        self.build()
+
+    def build(self):
+        it, n, i, para, flush = self.items, len(self.items), 0, [], True  # flush: no indent
+
+        def close():
+            nonlocal para, flush
+            if para:
+                t = self.prose(para)
+                if t.strip():
+                    self.blocks.append(f'<p{" class=n" if flush else ""}>{t}</p>')
+                    flush = False
+            para = []
+
+        while i < n:
+            x = it[i]
+            if isinstance(x, Fold):
+                if not all(l.lstrip().startswith("%") for l in x.lines):
+                    close()
+                i += 1
+                continue
+            s, j = x.strip(), i
+            m, h = BEGIN.match(x), HEAD.match(s)
+            if not s:
+                close()
+            elif not LAYOUT.sub("", SILENT.sub("", uncomment(s))).strip():
+                pass  # nothing to print
+            elif m:
+                close()
+                depth = 0
+                while j < n:
+                    if isinstance(it[j], str):
+                        u = uncomment(it[j])
+                        depth += u.count("\\begin{%s}" % m[1]) - u.count("\\end{%s}" % m[1])
+                        if depth <= 0:
+                            break
+                    j += 1
+                j = min(j, n - 1)
+                self.env(m[1], i, j)
+                flush = m[1] not in FLOATS and j + 1 < n and isinstance(it[j + 1], str) and bool(it[j + 1].strip())
+            elif s.startswith(("\\[", "$$")):
+                close()
+                end = "\\]" if s.startswith("\\[") else "$$"
+                while j < n and not (isinstance(it[j], str) and it[j].find(end, it[j].find("$$") + 2 if j == i and end == "$$" else 0) >= 0):
+                    j += 1
+                j = min(j, n - 1)
+                src = self.source(i, j).strip()[2:]
+                src = src.rsplit(end, 1)[0].strip()
+                self.picture("line", "$\\displaystyle " + " ".join(src.split("\n")) + "$", i, j, "eq", src)
+                flush = j + 1 < n and isinstance(it[j + 1], str) and bool(it[j + 1].strip())
+            elif h:
+                close()
+                a = x.index(s) + h.end()
+                b = closing(x, a - 1) - 1
+                tag = {0: "h1", 1: "h2"}.get(HEADS[h[1]], "h3")
+                label = re.search(r"\\label\{([^}]+)\}", x)
+                num = self.labels.get(label[1], ("",))[0] if label else ""
+                over = ""
+                if tag == "h1" and self.press and self.press.book and num.isdigit() and int(num) < 10:
+                    over = "<small>adventure " + "zero one two three four five six seven eight nine".split()[int(num)] + "</small>"
+                self.blocks.append(f"<{tag}>{over}{self.prose([(i, a, b)])}</{tag}>")
+                flush = True
+            elif re.fullmatch(r"\\(?:sectionbreak|scenebreak)", uncomment(s).strip()):
+                close()
+                self.blocks.append(f"<div class=br>{self.mark(i, i)}∗</div>")
+            elif (c := re.match(r"\\([A-Za-z]+)", s)) and c[1] not in WRAPPERS and c[1] not in SOLID and c[1] not in SYMBOLS \
+                    and not para and not LAYOUT.match(s) and not REF.match(s) and args_end([s], 0, 1) is not None:
+                self.picture("wide", uncomment(s).strip(), i, i, "eq", s)
+            else:
+                para.append((i, 0, len(x)))
+            i = j + 1
+        close()
+
+    def source(self, i, j):
+        return "\n".join(uncomment(x) for x in self.items[i:j + 1] if isinstance(x, str))
+
+    def mark(self, i, j):
+        return "<a class=c></a>" if i <= self.row <= j else ""
+
+    def env(self, name, i, j):
+        src = self.source(i, j)
+        if name not in FLOATS:
+            label = re.search(r"\\label\{([^}]+)\}", src)
+            num = self.labels.get(label[1], ("",))[0] if label else ""
+            return self.picture("wide", "\\def\\theequation{%s}" % (num or "·") + src, i, j, "eq", src)
+        # A float: LaTeX draws the figure; the caption is text, so it follows the typing.
+        caption, inside = "", None
+        for r in range(i, j + 1):
+            x = self.items[r]
+            m = re.search(r"\\caption\*?\s*(?:\[[^\]]*\])?\{", x) if isinstance(x, str) else None
+            if m:
+                b = closing(x, m.end() - 1)
+                caption = self.prose([(r, m.end(), max(m.end(), b - 1))])
+                inside = r == self.row
+                break
+        label = re.search(r"\\label\{([^}]+)\}", src)
+        num = self.labels.get(label[1], ("",))[0] if label else ""
+        m = re.search(r"\\caption\*?\s*(?:\[[^\]]*\])?\{", src)
+        if m:
+            src = src[:m.start()] + src[closing(src, m.end() - 1):]
+        src = re.sub(r"\\label\{[^}]*\}", "", src)
+        body = re.sub(r"^\s*\\begin\{[^}]*\}(?:\[[^\]]*\])?|\\end\{[^}]*\}\s*$", "", src)
+        alone = re.sub(r"\\centering(?![A-Za-z])", "", body).strip()
+        kind = "line" if GRAPHIC.fullmatch(alone) else "wide"
+        word = "Table" if name.startswith("table") else "Figure"
+        if caption:
+            caption = f"<figcaption><span class=sc>{word}{' ' + num if num else ''}.</span> {caption}</figcaption>"
+        self.picture(kind, alone if kind == "line" else src, i, j, "fig", alone, caption, inside)
+
+    def picture(self, kind, src, i, j, cls, shown_as, after="", marked=False):
+        self.number += 1
+        r = self.press.get(kind, src) if self.press else False
+        slot = (cls, self.number)
+        old = ""
+        if r:
+            if r["w"] < 0.05 or r["h"] + r["d"] < 0.05:
+                return  # a command that prints nothing
+            self.kept[slot] = r
+        elif slot in self.kept:  # being changed: show the last good one, paler
+            r, old = self.kept[slot], " old"
+        body = self.image(r, False) if r else f"<pre>{html(shown_as)}</pre>"
+        here = "" if marked else self.mark(i, j)
+        self.blocks.append(f'<figure class="{cls}{old}{" on" if i <= self.row <= j else ""}">{here}{body}{after}</figure>')
+
+    @staticmethod
+    def image(r, inline=True):
+        p = r["pad"] / 2
+        style = f"width:{r['w'] + 2 * p:.3f}em"
+        if not inline:
+            style += f";aspect-ratio:{r['w'] + 2 * p:.3f}/{r['h'] + r['d'] + 2 * p:.3f}"
+        else:
+            style += f";height:{r['h'] + r['d'] + 2 * p:.3f}em;vertical-align:{-r['d'] - p:.3f}em;margin:{-p:.3f}em"
+        return f'<img src="pic/{r["src"]}" style="{style}" decoding=sync alt="">'
+
+    def prose(self, segs):
+        out = []
+        for row, a, b in segs:
+            line = self.items[row][a:b]
+            v = shown(line, "text")
+            cur = v.at(self.col - a) if row == self.row and a <= self.col <= b else None
+            p, n = 0, len(v.text)
+            while p < n:
+                q = p
+                while q < n and v.attrs[q] == v.attrs[p]:
+                    q += 1
+                here = cur is not None and p <= cur < q
+                out.append(self.run(line, v, p, q, cur if here else None))
+                p = q
+            if cur is not None and cur >= n:
+                out.append("<a class=c></a>")
+            out.append("\n")
+        return "".join(out).strip("\n")
+
+    def run(self, line, v, p, q, cur):
+        attr, mark = v.attrs[p], "<a class=c></a>"
+        raw = line[v.offs[p]:v.offs[q - 1] + 1]
+        if attr == MATH:
+            r = self.press.get("line", raw) if self.press else False
+            return (mark if cur is not None else "") + (self.image(r) if r else f"<span class=m>{html(raw)}</span>")
+        if attr & DIM:
+            t = LAYOUT.sub("", raw)
+            t = html(t).replace("\\\\", "<br>")
+            t = REF.sub(lambda m: self.refer(m[1], m[2]), t)
+            if "\\" in t or "{" in t or "}" in t:
+                t = f"<span class=d>{t}</span>"
+            return (mark if cur is not None else "") + t
+
+        def text(a, b):
+            return html("".join("\u00a0" if line[v.offs[k]] == "~" and v.text[k] != "~" else "”" if v.text[k] == '"' else v.text[k]
+                                for k in range(a, b)))
+        t = text(p, q) if cur is None else text(p, cur) + mark + text(cur, q)
+        for bit, a, b in ((ITAL, "<i>", "</i>"), (BOLD, "<b>", "</b>"), (SMALL, "<span class=sc>", "</span>")):
+            if attr & bit:
+                t = a + t + b
+        return t
+
+    def refer(self, how, names):
+        out = []
+        for name in names.split(","):
+            num, kind = self.labels.get(name.strip(), ("??", ""))
+            num = f"({num})" if how == "eqref" or kind == "equation" and how.lower() == "cref" else num
+            if how.lower() in ("cref", "autoref") and kind:
+                num = (kind.capitalize() if how[0] == "C" or self.press.capital else kind) + "\u00a0" + num
+            out.append(num)
+        return " and ".join(out)
+
+
+PAGE = """<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
+<title>ink</title><style>
+%(faces)s
+:root{--s:21px}
+html{background:#%(paper)s;color:#%(ink)s}
+body{margin:0;font:var(--s)/1.36 page,Baskerville,serif;font-variant-numeric:lining-nums proportional-nums;
+ -webkit-text-size-adjust:none;overflow-x:hidden}
+#p{max-width:28.6em;margin:0 auto;padding:2em 1.1em 60vh}
+p{margin:0;text-indent:1.5em;text-align:justify;hyphens:auto;overflow-wrap:break-word}
+p.n{text-indent:0}
+h1,h2,h3{font-weight:%(weight)s;font-style:%(slant)s;text-align:%(align)s;line-height:1.25;text-indent:0}
+h1{font-size:1.75em;margin:1.2em 0 1.6em}h2{font-size:1.15em;margin:1.8em 0 .8em}h3{font-size:1em;margin:1.4em 0 .6em}
+h1 small{display:block;font-size:.58em;font-style:normal;font-variant-caps:small-caps;letter-spacing:.11em;margin-bottom:.8em}
+.sc{font-variant-caps:small-caps;letter-spacing:.06em}
+.br{text-align:center;margin:1em 0}
+figure{margin:1em 0;text-align:center}figure.fig{margin:2em 0}
+figure img{max-width:100%%;height:auto;display:block;margin:0 auto}
+figcaption{font-size:.91em;line-height:1.3;text-align:justify;margin-top:.8em}
+.old img{opacity:.45}
+.m,.d,pre{opacity:.55;font:.8em/1.4 monospace;white-space:pre-wrap;text-align:left}
+.c{display:inline-block;width:0;height:1em;vertical-align:-.15em;box-shadow:0 0 0 .04em #b5482a}
+figure>.c{float:left;height:1.2em}
+#z{position:fixed;right:.4em;bottom:.4em;opacity:.45}
+#z button{font:20px serif;width:2.2em;height:2.2em;border:0;background:none;color:inherit}
+.off #p{opacity:.5}.off:after{content:"ink is closed";position:fixed;left:1em;bottom:1em;font-style:italic}
+</style><body><div id=p>%(body)s</div><div id=z><button>&minus;</button><button>+</button></div><script>
+%(script)s
+</script></body></html>"""
+
+SCRIPT = """const P=document.getElementById('p'),R=document.documentElement,E=new Map();let was='';
+let size=+(localStorage.inkSize||21);
+function zoom(d){size=Math.max(12,Math.min(48,size+d));localStorage.inkSize=size;R.style.setProperty('--s',size+'px')}
+zoom(0);const B=document.querySelectorAll('#z button');B[0].onclick=()=>zoom(-1);B[1].onclick=()=>zoom(1);
+function follow(){const c=P.querySelector('.c');if(!c)return;const r=c.getBoundingClientRect(),h=window.innerHeight;
+ if(r.top<h*.12||r.bottom>h*.72)window.scrollTo({top:window.scrollY+r.top-h*.4,behavior:'smooth'})}
+function update(d){
+ for(const k in d.html){const t=document.createElement('template');t.innerHTML=d.html[k];E.set(k,t.content.firstChild)}
+ const keep=new Set(d.order.map(k=>E.get(k)));
+ for(const e of Array.from(P.children))if(!keep.has(e))e.remove();
+ let at=P.firstElementChild;
+ for(const k of d.order){const e=E.get(k);if(e===at)at=at.nextElementSibling;else P.insertBefore(e,at)}
+ for(const k of Array.from(E.keys()))if(!d.order.includes(k))E.delete(k);
+ document.title=d.title;if(d.at!==was){was=d.at;follow()}}
+const S=new EventSource('events');
+S.onopen=()=>document.body.classList.remove('off');
+S.onerror=()=>document.body.classList.add('off');
+S.onmessage=m=>update(JSON.parse(m.data));
+"""
+
+
+class Page:
+    """Shows the text in the PDF's own type, on a page only this device can open."""
+    def __init__(self, cfg):
+        self.cfg, self.state, self.beat, self.more = cfg, None, 0, threading.Condition()
+        self.press, self.labels, self.kept, self.auxed, self.lock = None, {}, {}, None, threading.Lock()
+        self.made = (None, None)
+        token, page = base64.urlsafe_b64encode(os.urandom(12)).decode(), self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                try:
+                    page.answer(self, self.path.removeprefix(f"/{token}/") if self.path.startswith(f"/{token}/") else None)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+        try:
+            self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 8417), Handler)
+        except OSError:  # another ink is open
+            self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_port}/{token}/"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def show(self, b, root):
+        """Called by the editor after every key."""
+        state = (b.path, b.version, b.row, b.col, root)
+        if self.state and self.state[0] == state:
+            return
+        items, row, col = list(b.items), b.row, b.col
+        if b.full:
+            no, at = b.file_line(), 0
+            items = make_view(b.lines(), self.cfg, False)
+            for row, x in enumerate(items):
+                at += 1 if isinstance(x, str) else len(x.lines)
+                if at > no:
+                    break
+            if not isinstance(items[row], str):
+                row, col = -1, 0
+        if not self.state or self.state[0][0] != b.path:
+            self.kept = {}
+        self.state = (state, items, row, col, b.title())
+        self.changed()
+
+    def changed(self):
+        with self.more:
+            self.beat += 1
+            self.more.notify_all()
+
+    def leaf(self):
+        with self.lock:
+            beat = self.beat
+            if self.made[0] == beat:
+                return self.made[1]
+            state, items, row, col, title = self.state
+            root = state[4]
+            if root and (not self.press or self.press.root != root or self.press.head != preamble(root)):
+                self.press = Press(root, self.changed)
+            elif not root:
+                self.press = None
+            aux = os.path.splitext(root)[0] + ".aux" if root else ""
+            stamp = os.path.getmtime(aux) if os.path.exists(aux) else 0
+            if self.auxed != (aux, stamp):
+                self.auxed, self.labels = (aux, stamp), read_aux(aux)
+            made = {}
+            for h in Leaf(items, row, col, self.press, self.labels, self.kept).blocks:
+                k = hashlib.sha1(h.encode("utf-8", "replace")).hexdigest()[:12]
+                while k in made:
+                    k += "x"
+                made[k] = h
+            self.made = beat, (made, title, f"{state[0]}:{row}:{col}")
+            return self.made[1]
+
+    def faces(self):
+        out = []
+        for n, f in enumerate(self.press.fonts if self.press else []):
+            f = f or self.press.get("font", Press.FACES[n])
+            if f and f["file"]:
+                out.append("@font-face{font-family:page;src:url(font/%d);font-style:%s;font-weight:%s}"
+                           % (n, "italic" if n % 2 else "normal", "bold" if n > 1 else "normal"))
+        return "\n".join(out)
+
+    def document(self):
+        made, _, _ = self.leaf()
+        if self.press:  # the first time, LaTeX has to say which font it uses
+            for _ in range(600):
+                if all(self.press.get("font", f) is not None for f in Press.FACES):
+                    break
+                time.sleep(0.1)
+        book = self.press and self.press.book
+        return PAGE % {"faces": self.faces(), "paper": self.press.paper if self.press else "FFFFFF",
+                       "ink": self.press.ink if self.press else "1A1A1A", "weight": "normal" if book else "bold",
+                       "slant": "italic" if book else "normal", "align": "center" if book else "left",
+                       "body": "", "script": SCRIPT}
+
+    def answer(self, req, path):
+        kind, body, keep = None, b"", False
+        if path == "":
+            kind, body = "text/html; charset=utf-8", self.document().encode("utf-8", "replace")
+        elif path == "events":
+            return self.events(req)
+        elif path and re.fullmatch(r"font/[0-3]", path) and self.press:
+            f = self.press.get("font", Press.FACES[int(path[-1])])
+            if f and f["file"]:
+                with open(f["file"], "rb") as h:
+                    kind, body = "font/otf", h.read()
+        elif path and re.fullmatch(r"pic/[0-9a-f]{20}\.(svg|png)", path) and self.press:
+            with open(os.path.join(self.press.dir, path[4:]), "rb") as h:
+                kind, body, keep = "image/svg+xml" if path.endswith("svg") else "image/png", h.read(), True
+        req.send_response(200 if kind else 404)
+        req.send_header("Content-Type", kind or "text/plain")
+        req.send_header("Content-Length", str(len(body)))
+        req.send_header("Cache-Control", "max-age=31536000, immutable" if keep else "no-store")
+        req.end_headers()
+        req.wfile.write(body)
+
+    def events(self, req):
+        req.send_response(200)
+        req.send_header("Content-Type", "text/event-stream")
+        req.send_header("Cache-Control", "no-store")
+        req.end_headers()
+        sent, beat = {}, -1
+        while True:
+            with self.more:
+                if self.beat == beat and not self.more.wait_for(lambda: self.beat != beat, 15):
+                    beat = beat  # nothing new: a comment keeps the line open
+                quiet, beat = self.beat == beat, self.beat
+            if quiet:
+                req.wfile.write(b": still here\n\n")
+            else:
+                made, title, at = self.leaf()
+                new = {k: h for k, h in made.items() if k not in sent}
+                sent = made
+                msg = json.dumps({"order": list(made), "html": new, "title": title, "at": at})
+                req.wfile.write(f"data: {msg}\n\n".encode("utf-8", "replace"))
+            req.wfile.flush()
+
+
+def open_url(url):
+    tool = shutil.which("termux-open-url") or TERMUX + "/bin/termux-open-url"
+    if not os.path.exists(tool):
+        return "The page is at " + url
+    try:
+        p = subprocess.run([tool, url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=60, start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"Could not open the browser ({e}). The page is at {url}"
+    said = p.stdout.decode("utf-8", "replace").strip()
+    if p.returncode or re.search(r"error|exception|denied|not found", said, re.I):
+        return f"The browser did not open. Copy this address into it: {url}"
+    return f"If no browser opened, copy this address into it: {url}"
+
+
 # ---------------------------------------------------------------- the editor
 
 class Builder:
@@ -1040,7 +1617,7 @@ class Editor:
         self.msg, self.clip, self.query, self.show, self.err = "", "", "", False, -1
         self.free, self.marking, self.saved_v, self.saved_t, self.polled = False, False, None, 0, 0
         self.builder, self.told = Builder(term.wake), None
-        self.state = load_state()
+        self.state, self.page = load_state(), None
 
     # -- files
     def open(self, path, line=None):
@@ -1395,6 +1972,21 @@ class Editor:
         self.told = open_pdf(pdf) or ""
         self.term.wake()
 
+    def read(self):
+        """Show the page in the browser."""
+        try:
+            self.page = self.page or Page(self.cfg)
+        except OSError as e:
+            self.msg = f"No page: {e.strerror}"
+            return
+        self.page.show(self.buf, self.root)
+        self.msg = "Opening the page…"
+
+        def go():
+            self.told = open_url(self.page.url) or ""
+            self.term.wake()
+        threading.Thread(target=go, daemon=True).start()
+
     def background(self):
         """Called when nothing is typed, and after the PDF is made."""
         r, self.builder.fresh = self.builder.fresh, None
@@ -1588,6 +2180,8 @@ class Editor:
             self.make()
         elif k == "c-p":
             self.make(True)
+        elif k == "c-r":
+            self.read()
         elif k == "c-e":
             self.next_error()
         elif k == "c-t":
@@ -1630,6 +2224,8 @@ class Editor:
         try:
             while True:
                 self.draw()
+                if self.page:
+                    self.page.show(self.buf, self.root)
                 k = self.term.key(2)
                 if k is None:
                     self.background()
