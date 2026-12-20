@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""ink - a quiet LaTeX editor for the terminal. Works offline, without X11.
+"""texink - a quiet LaTeX editor for the terminal. Works offline, without X11.
 
-  ink                 go on where you stopped
-  ink FILE.tex        open a file (or a folder)
-  ink pdf [FILE]      make the PDF, and say plainly what went wrong if it fails
-  ink view [FILE]     make the PDF and open it in the Android viewer
-  ink new "Title"     start a new paper in the library folder
+  texink              go on where you stopped
+  texink FILE.tex     open a file (or a folder)
+  texink pdf [FILE]   make the PDF, and say plainly what went wrong if it fails
+  texink view [FILE]  make the PDF and open it in the Android viewer
+  texink new "Title"  start a new paper in the library folder
 
 In the editor
   ^S  save, and make the PDF in the background
@@ -25,26 +25,27 @@ The preamble is never shown. A faint "..." line marks hidden notes or comments;
 hidden text cannot be edited by accident and is saved back exactly as it was.
 The paragraph you are in shows its LaTeX; the others read as plain text.
 
-Settings: ~/.config/ink/config
+Settings: ~/.config/texink/config
 """
-import base64, bisect, codecs, configparser, fcntl, functools, glob, hashlib, http.server, json, os
+import base64, bisect, codecs, collections, configparser, fcntl, functools, glob, hashlib, http.server, json, os
 import re, select, shutil, signal, subprocess, sys, termios, threading, time, tty, unicodedata
 
 HOME = os.path.expanduser("~")
-CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "ink", "config")
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "ink")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "texink", "config")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "texink")
 TERMUX = "/data/data/com.termux/files/usr"
 
 DEFAULTS = """\
-[ink]
+[texink]
 # Widest line of text, in characters.
 width = 72
 # Where your book and papers live.
-library = ~/Publications
+library = ~/Documents
 # Touch: tap to place the cursor, swipe to scroll (on/off).
 mouse = on
-# Notes to hide in the text view: environments by name, commands with a backslash.
-hide = writingguide storyframe landmarks \\spine \\beat \\beatnote
+# Notes to hide in the text view: environments by name, commands with a backslash,
+# for example: hide = todo \\marginpar
+hide =
 """
 
 
@@ -55,8 +56,8 @@ class Config:
         try:
             c.read(CONFIG, encoding="utf-8")
         except (configparser.Error, OSError, UnicodeDecodeError) as e:
-            print(f"ink: ignoring {CONFIG}: {e}", file=sys.stderr)
-        s = c["ink"]
+            print(f"texink: ignoring {CONFIG}: {e}", file=sys.stderr)
+        s = c["texink"]
         try:
             self.width = max(20, s.getint("width"))
         except ValueError:
@@ -638,7 +639,7 @@ class Buffer:
         return self.memo("title", lambda: doc_title(self.path, "\n".join(self.lines())))
 
     def write(self):
-        data, tmp = self.data(), self.path + ".ink~"
+        data, tmp = self.data(), self.path + ".texink~"
         try:
             with open(tmp, "wb") as f:
                 f.write(data)
@@ -1014,6 +1015,32 @@ GRAPHIC = re.compile(r"\\includegraphics\*?(?:\[[^\]]*\])?\{([^}]*)\}")
 html = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+HEADING = "\\section*{Ink}"
+
+
+def paper(pdf):
+    """The colour of the paper, from the document's PDF; white until there is one."""
+    try:
+        p = subprocess.run(["pdftoppm", "-r", "6", "-f", "1", "-l", "1", "-singlefile", pdf], capture_output=True, timeout=30)
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", p.stdout)
+        px = p.stdout[m.end():]
+        return collections.Counter(px[i:i + 3] for i in range(0, len(px) - 2, 3)).most_common(1)[0][0].hex().upper()
+    except (OSError, subprocess.SubprocessError, TypeError, IndexError):
+        return "FFFFFF"
+
+
+def colour(spec):
+    """A PDF colour, such as '0 g' or '0.1 0.1 0.1 rg 0.1 0.1 0.1 RG', as hex: the first, for text."""
+    m = re.match(r"\s*((?:[\d.]+\s+)+)(g|rg|k)\b", spec)
+    v = (m[1] + m[2]).split() if m else []
+    try:
+        n = [float(x) for x in v[:-1]]
+        rgb = {"g": lambda: n * 3, "rg": lambda: n, "k": lambda: [(1 - c) * (1 - n[3]) for c in n[:3]]}[v[-1].lower()]()
+        return "".join("%02X" % round(255 * min(1, max(0, c))) for c in rgb)
+    except (ValueError, KeyError, IndexError):
+        return "1A1A1A"
+
+
 def preamble(root):
     return slurp(root).split("\\begin{document}")[0]
 
@@ -1046,6 +1073,7 @@ class Press:
 \ifdefined\nopagecolor\nopagecolor\fi
 \hoffset=-1in \voffset=-1in
 \let\inkcolor\current@color
+\typeout{INKCOLOUR:\inkcolor}
 \def\inkset{\let\current@color\inkcolor\set@color}
 \def\inktight{\abovedisplayskip=0pt\belowdisplayskip=0pt\abovedisplayshortskip=0pt\belowdisplayshortskip=0pt
   \topsep=0pt\partopsep=0pt\parskip=0pt}
@@ -1068,11 +1096,11 @@ class Press:
         self.head = preamble(root)
         styles = "".join(slurp(f) for f in sorted(glob.glob(glob.escape(self.base) + "/*.sty")))
         self.id = hashlib.sha1((self.SHIP + self.head + styles).encode("utf-8", "surrogateescape")).hexdigest()
-        colour = lambda n, d: (re.findall(r"\\definecolor\{%s\}\{HTML\}\{(\w{6})\}" % n, self.head + styles) or [d])[-1]
-        self.paper, self.ink = colour("paper", "FFFFFF"), colour("ink", "1A1A1A")
-        self.book = "{bookstyle}" in self.head
+        self.paper = paper(os.path.splitext(root)[0] + ".pdf")
         self.capital = "capitalise" in self.head
         self.fonts = [self.get("font", f) for f in self.FACES]
+        self.get("colour", "")
+        self.get("head", HEADING)
         threading.Thread(target=self.run, daemon=True).start()
 
     def get(self, kind, src):
@@ -1125,9 +1153,11 @@ class Press:
         for n, (_, (kind, src)) in enumerate(jobs):
             if kind == "font":
                 body = "\\hbox{%s Ink}" % src
+            elif kind == "colour":
+                body = "\\hbox{}"
             elif kind == "line":
                 body = "\\hbox{\\inkset\\mathsurround=0pt %s}" % src
-            elif kind == "wide":  # a float or a list, set to the width of the text
+            elif kind in ("wide", "head"):  # a float or a list, set to the width of the text
                 body = "\\hbox{\\begin{minipage}{\\textwidth}\\inkset\\inktight\n%s\n\\end{minipage}}" % src
             tex.append("\\typeout{INKNEXT:%d}\n\\setbox0=%s\\inkship{%d}\n" % (n, body, n))
         tex.append("\\csname @@end\\endcsname\n\\end{document}\n")
@@ -1141,9 +1171,11 @@ class Press:
             os.unlink(pdf)
         subprocess.run([engine, "-interaction=nonstopmode", "page.tex"], cwd=work, env=env, timeout=180,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        at, bad, done = None, set(), {}
+        at, bad, done, ink = None, set(), {}, "1A1A1A"
         for l in slurp(os.path.join(work, "page.log")).split("\n"):
-            if l.startswith("INKNEXT:"):
+            if l.startswith("INKCOLOUR:"):
+                ink = colour(l[10:])
+            elif l.startswith("INKNEXT:"):
                 at = int(l[8:])
             elif l.startswith("! ") and at is not None:
                 bad.add(at)
@@ -1166,6 +1198,16 @@ class Press:
                 file = next((p for x in (name, name.lower()) if x for p in [subprocess.run(
                     ["kpsewhich", x + ".otf"], capture_output=True, text=True).stdout.strip()] if p), "")
                 r = {"name": name, "file": file}
+            elif kind == "colour":
+                r = {"ink": ink}
+            elif kind == "head":  # how the document sets its headings: which face, and where
+                told = subprocess.run(["pdffonts", "-f", page, "-l", page, pdf], capture_output=True, text=True).stdout
+                name = told.split("\n")[2].split()[0].split("+")[-1] if told.count("\n") > 2 else ""
+                box = subprocess.run(["pdftotext", "-bbox", "-f", page, "-l", page, pdf, "-"], capture_output=True, text=True).stdout
+                m = re.search(r'<page width="([\d.]+)".*?<word xMin="([\d.]+)"', box, re.S)
+                r = {"italic": bool(re.search(r"Ital|Obl|-It$|^CMTI|^CMSL", name, re.I)),
+                     "bold": bool(re.search(r"Bold|Black|Semibold|Heavy|^CMBX|^CMB\d", name, re.I)),
+                     "centre": bool(m and float(m[2]) > 0.25 * float(m[1]))}
             else:
                 name = os.path.join(self.dir, key)
                 subprocess.run(["pdftocairo", "-svg", "-f", page, "-l", page, pdf, name + ".svg"], check=True)
@@ -1242,12 +1284,7 @@ class Leaf:
                 a = x.index(s) + h.end()
                 b = closing(x, a - 1) - 1
                 tag = {0: "h1", 1: "h2"}.get(HEADS[h[1]], "h3")
-                label = re.search(r"\\label\{([^}]+)\}", x)
-                num = self.labels.get(label[1], ("",))[0] if label else ""
-                over = ""
-                if tag == "h1" and self.press and self.press.book and num.isdigit() and int(num) < 10:
-                    over = "<small>adventure " + "zero one two three four five six seven eight nine".split()[int(num)] + "</small>"
-                self.blocks.append(f"<{tag}>{over}{self.prose([(i, a, b)])}</{tag}>")
+                self.blocks.append(f"<{tag}>{self.prose([(i, a, b)])}</{tag}>")
                 flush = True
             elif re.fullmatch(r"\\(?:sectionbreak|scenebreak)", uncomment(s).strip()):
                 close()
@@ -1375,7 +1412,7 @@ class Leaf:
 
 
 PAGE = """<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
-<title>ink</title><style>
+<title>texink</title><style>
 %(faces)s
 :root{--s:21px}
 html{background:#%(paper)s;color:#%(ink)s}
@@ -1386,7 +1423,6 @@ p{margin:0;text-indent:1.5em;text-align:justify;hyphens:auto;overflow-wrap:break
 p.n{text-indent:0}
 h1,h2,h3{font-weight:%(weight)s;font-style:%(slant)s;text-align:%(align)s;line-height:1.25;text-indent:0}
 h1{font-size:1.75em;margin:1.2em 0 1.6em}h2{font-size:1.15em;margin:1.8em 0 .8em}h3{font-size:1em;margin:1.4em 0 .6em}
-h1 small{display:block;font-size:.58em;font-style:normal;font-variant-caps:small-caps;letter-spacing:.11em;margin-bottom:.8em}
 .sc{font-variant-caps:small-caps;letter-spacing:.06em}
 .br{text-align:center;margin:1em 0}
 figure{margin:1em 0;text-align:center}figure.fig{margin:2em 0}
@@ -1398,7 +1434,7 @@ figcaption{font-size:.91em;line-height:1.3;text-align:justify;margin-top:.8em}
 figure>.c{float:left;height:1.2em}
 #z{position:fixed;right:.4em;bottom:.4em;opacity:.45}
 #z button{font:20px serif;width:2.2em;height:2.2em;border:0;background:none;color:inherit}
-.off #p{opacity:.5}.off:after{content:"ink is closed";position:fixed;left:1em;bottom:1em;font-style:italic}
+.off #p{opacity:.5}.off:after{content:"texink is closed";position:fixed;left:1em;bottom:1em;font-style:italic}
 </style><body><div id=p>%(body)s</div><div id=z><button>&minus;</button><button>+</button></div><script>
 %(script)s
 </script></body></html>"""
@@ -1443,7 +1479,7 @@ class Page:
                     pass
         try:
             self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 8417), Handler)
-        except OSError:  # another ink is open
+        except OSError:  # another texink is open
             self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_port}/{token}/"
@@ -1511,14 +1547,14 @@ class Page:
         made, _, _ = self.leaf()
         if self.press:  # the first time, LaTeX has to say which font it uses
             for _ in range(600):
-                if all(self.press.get("font", f) is not None for f in Press.FACES):
+                if all(self.press.get(k, f) is not None for k, f in [("font", f) for f in Press.FACES] + [("colour", ""), ("head", HEADING)]):
                     break
                 time.sleep(0.1)
-        book = self.press and self.press.book
-        return PAGE % {"faces": self.faces(), "paper": self.press.paper if self.press else "FFFFFF",
-                       "ink": self.press.ink if self.press else "1A1A1A", "weight": "normal" if book else "bold",
-                       "slant": "italic" if book else "normal", "align": "center" if book else "left",
-                       "body": "", "script": SCRIPT}
+        head = (self.press and self.press.get("head", HEADING)) or {"bold": True, "italic": False, "centre": False}
+        ink = (self.press and self.press.get("colour", "")) or {"ink": "1A1A1A"}
+        return PAGE % {"faces": self.faces(), "paper": self.press.paper if self.press else "FFFFFF", "ink": ink["ink"],
+                       "weight": "bold" if head["bold"] else "normal", "slant": "italic" if head["italic"] else "normal",
+                       "align": "center" if head["centre"] else "left", "body": "", "script": SCRIPT}
 
     def answer(self, req, path):
         kind, body, keep = None, b"", False
@@ -2271,7 +2307,7 @@ def locate(arg, cfg):
         for p in (arg, arg + ".tex", arg + "tex"):
             if os.path.isfile(p):
                 return os.path.realpath(p)
-        sys.exit(f"ink: there is no file {arg}\n     (ink new \"Title\" starts a paper)")
+        sys.exit(f"texink: there is no file {arg}\n     (texink new \"Title\" starts a paper)")
     d = os.path.realpath(arg or ".")
     if last and (last.startswith(d + "/") or not arg and not glob.glob(glob.escape(d) + "/*.tex")):
         return last
@@ -2279,7 +2315,7 @@ def locate(arg, cfg):
     docs = documents(top) or (documents(cfg.library) if not arg else [])
     if docs:
         return entry(docs[0])
-    sys.exit("ink: no LaTeX documents here. Start one with: ink new \"Title\"")
+    sys.exit("texink: no LaTeX documents here. Start one with: texink new \"Title\"")
 
 
 PAPER = r"""\documentclass[11pt,a4paper]{article}
@@ -2321,7 +2357,7 @@ def new_paper(title, cfg):
     slug = "-".join(re.findall(r"[^\W_]+", title)) or "paper"
     path = os.path.join(cfg.library, slug, slug + ".tex")
     if os.path.exists(path):
-        sys.exit(f"ink: {path} is already there")
+        sys.exit(f"texink: {path} is already there")
     try:
         author = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True).stdout.strip()
     except OSError:
@@ -2336,7 +2372,7 @@ def new_paper(title, cfg):
 def command_pdf(path, show):
     root = find_root(path)
     if not root:
-        sys.exit(f"ink: no main file with \\documentclass found for {path}")
+        sys.exit(f"texink: no main file with \\documentclass found for {path}")
     print(f"Making {os.path.splitext(root)[0]}.pdf ...", flush=True)
     r = build(root)
     for f, l, text in r.errors[:10]:
@@ -2372,14 +2408,14 @@ def main():
         command_pdf(locate(args[1] if len(args) > 1 else None, cfg), args[0] == "view")
     if args and args[0] == "new":
         if len(args) < 2:
-            sys.exit('ink: give it a title: ink new "My Paper"')
+            sys.exit('texink: give it a title: texink new "My Paper"')
         path = new_paper(" ".join(args[1:]), cfg)
     elif args and args[0].startswith("-"):
-        sys.exit(f"ink: unknown option {args[0]}\n\n{__doc__.strip()}")
+        sys.exit(f"texink: unknown option {args[0]}\n\n{__doc__.strip()}")
     else:
         path = locate(args[0] if args else None, cfg)
     if not (os.isatty(0) and os.isatty(1)):
-        sys.exit("ink: the editor needs a terminal (ink pdf works without one)")
+        sys.exit("texink: the editor needs a terminal (texink pdf works without one)")
     try:
         with Terminal(cfg.mouse) as term:
             ed = Editor(cfg, term)
@@ -2389,7 +2425,7 @@ def main():
     except EOFError:
         pass
     except OSError as e:
-        sys.exit(f"ink: {e}")
+        sys.exit(f"texink: {e}")
 
 
 if __name__ == "__main__":
