@@ -1,0 +1,8 @@
+texink (0.9.0) noble; urgency=medium
+
+  * First Ubuntu package.
+  * Open the PDF and the page with the desktop's own programs.
+  * Serve the page only to the user who runs texink.
+  * Talk a passage through by voice.
+
+ -- Michał Karpowicz <21291408+mkarpowi@users.noreply.github.com>  Tue, 22 Dec 2026 22:30:18 +0100

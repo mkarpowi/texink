@@ -1,0 +1,37 @@
+Source: texink
+Section: editors
+Priority: optional
+Maintainer: Michał Karpowicz <21291408+mkarpowi@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/mkarpowi/texink
+Vcs-Browser: https://github.com/mkarpowi/texink
+Vcs-Git: https://github.com/mkarpowi/texink.git
+
+Package: texink
+Architecture: all
+Depends: latexmk,
+         poppler-utils,
+         python3 (>= 3.9),
+         texlive-latex-base,
+         ${misc:Depends}
+Recommends: lmodern,
+            texlive-fonts-recommended,
+            texlive-latex-extra,
+            texlive-latex-recommended,
+            xdg-utils
+Suggests: texlive-science, texlive-xetex
+Description: quiet LaTeX editor for the terminal, with a page to write on
+ texink shows a LaTeX document as what LaTeX makes of it: the preamble as a
+ summary, and formulas, tables, lists and references as readable text. Move
+ into a piece and it turns into its code. Saving makes the PDF in the
+ background.
+ .
+ The same document opens in the browser as a page in the PDF's own fonts, with
+ equations, tables and figures typeset by LaTeX. Tap a paragraph and write in
+ it; the terminal follows. The page is served to this computer only.
+ .
+ A marked passage can also be talked through with Claude or Codex, by typing
+ or by voice, if one of their command-line programs is installed. These are not
+ part of Ubuntu, and nothing is sent to them unless you ask for something.

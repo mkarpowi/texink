@@ -1,6 +1,6 @@
 # texink
 
-A quiet LaTeX editor for the terminal, made for writing on an Android phone or tablet in Termux. It is one Python file, using only the standard library, and it works offline and without X11.
+A quiet LaTeX editor for the terminal, made for writing on an Android phone or tablet in Termux, and packaged for Ubuntu. It is one Python file, using only the standard library, and it works offline and without X11.
 
 - **It reads as what LaTeX makes of it.** The preamble is a summary of the document, its packages and commands; formulas, tables, lists, captions and references read as text; a figure shows its file and caption. Move into a piece and it turns into its code; move out and it reads again. ^T switches the whole file to code and back. Comments, and any notes you name in the settings, are hidden and saved back exactly as they were.
 - **It makes the PDF for you.** ^S saves and runs `latexmk` in the background; ^E goes to the next error, ^P opens the PDF.
@@ -14,6 +14,8 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
 
   On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). Each kind of screen keeps its own choice, so a folded phone and its open screen can differ. Or set your own: drag the handle at either edge of the text, or use the sliders, up to the whole screen. [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises at most 80 characters. In the terminal, Alt+← and Alt+→ make the text narrower or wider. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
 - **You can talk a passage through.** Mark some text on the page, press Talk, and say what you want, by typing or dictating. Claude or Codex answers through its own command-line program, and you see the text change, with every change marked, while you talk. Nothing enters your document until you press Keep.
+
+  Or have the conversation aloud: tap **voice** and speak. The text changes, the answer is read to you, and it listens again. Say "keep it", "go back", "read it to me" or "stop", in English or Polish; tap the button while it speaks to take your turn, and the button beside it to change the language it listens for, if your browser is set to more than one.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 
 ```
@@ -27,13 +29,24 @@ texink --help       every command and key
 
 ## Install
 
-Copy `texink` to a folder on your `PATH`, such as `~/.local/bin`, and make it executable.
+On Ubuntu 22.04 or later, install the package. If there is one under [Releases](https://github.com/mkarpowi/texink/releases), download it; or build it:
 
-It needs Python 3.9 or later and a TeX distribution with `latexmk`. The page also needs poppler-utils (`pdffonts`, `pdftocairo`, `pdftoppm`, `pdftotext`), and uses the document's fonts if they are OpenType files that `kpsewhich` can find. On Android, `termux-open` and `termux-open-url` open the PDF and the browser; elsewhere texink shows the file or the address instead.
+```
+sudo apt install git build-essential debhelper
+git clone https://github.com/mkarpowi/texink && cd texink
+dpkg-buildpackage -us -uc -b
+sudo apt install ../texink_0.9.0_all.deb
+```
 
-Settings are in `~/.config/texink/config`; `theme` can be `paper`, `night` or `terminal` (your terminal's own colours). The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time.
+This brings LaTeX and everything else that texink needs, several hundred megabytes if you have no LaTeX yet. `sudo apt remove texink` takes the program away and leaves your documents, settings and unsaved copies.
 
-Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. The microphone button uses the browser's own speech recognition, which may send the sound to the browser's maker; your keyboard's dictation works too.
+Anywhere else, copy `texink` to a folder on your `PATH`, such as `~/.local/bin`, and make it executable.
+
+It needs Python 3.9 or later and a TeX distribution with `latexmk`. The page also needs poppler-utils (`pdffonts`, `pdftocairo`, `pdftoppm`, `pdftotext`), and uses the document's fonts if they are OpenType files that `kpsewhich` can find. The PDF and the browser are opened by `termux-open` and `termux-open-url` on Android and by `xdg-open` on a Linux desktop; without them, for example over ssh, texink shows the file or the address instead.
+
+Settings are in `~/.config/texink/config`; `theme` can be `paper`, `night` or `terminal` (your terminal's own colours). The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time, and on Linux only to the user who runs texink.
+
+Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. Voice uses the browser's own speech recognition and voices, which may send the sound and the words read out to the browser's maker. Chrome has both; Firefox has no speech recognition, so the button is not shown there. The microphone is off while texink speaks, after three silences, and when you leave the page. Your keyboard's dictation works too.
 
 ## Phones, foldables and tablets
 
@@ -62,7 +75,7 @@ If something looks wrong on a screen, `~/.local/state/texink/screens.json` and `
 
 ## Status
 
-Written for one writer's use and tested only on Android, in Termux with an Ubuntu proot, with Python 3.12, on one book and on a fresh article. It has not been tried on desktop Linux or macOS. Reports and fixes are welcome.
+Written for one writer's use and tested only on Android, in Termux with an Ubuntu proot, with Python 3.12, on one book and on a fresh article. The Ubuntu package passes Ubuntu's own checker, but has not been tried on a desktop computer yet; nor has macOS. Reports and fixes are welcome.
 
 ## Licence
 

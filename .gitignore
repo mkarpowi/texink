@@ -1,0 +1,7 @@
+# what building the package leaves behind
+/dist/
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/texink/
+/debian/*.substvars

@@ -1,0 +1,92 @@
+.TH TEXINK 1 "December 2026" "texink 0.9.0" "User Commands"
+.SH NAME
+texink \- quiet LaTeX editor for the terminal, with a page to write on
+.SH SYNOPSIS
+.B texink
+.RI [ FILE ]
+.br
+.B texink write
+.RI [ FILE ]
+.br
+.BR "texink pdf" | view
+.RI [ FILE ]
+.br
+.B texink new
+.I TITLE
+.SH DESCRIPTION
+.B texink
+shows a LaTeX document as what LaTeX makes of it.
+The piece you move into turns into its code; the rest reads as text.
+Saving makes the PDF in the background with
+.BR latexmk (1).
+.PP
+Without a file, it goes on where you stopped.
+A folder can be given in place of a file.
+.SH COMMANDS
+.TP
+.BR write " [\fIFILE\fR]"
+Open the file, and at once the page to write on, in the browser.
+.TP
+.BR pdf " [\fIFILE\fR]"
+Make the PDF, and say plainly what went wrong if it fails.
+This works without a terminal.
+.TP
+.BR view " [\fIFILE\fR]"
+Make the PDF and open it in the PDF viewer.
+.TP
+.BI new " TITLE"
+Start a new paper in the library folder.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Show every command and key.
+.TP
+.B \-\-version
+Show the version.
+.SH KEYS
+The keys most often needed:
+.B Ctrl+S
+saves and makes the PDF,
+.B Ctrl+P
+also opens it,
+.B Ctrl+R
+opens the page,
+.B Ctrl+E
+goes to the next LaTeX error,
+.B Ctrl+T
+shows or hides the LaTeX,
+.B Ctrl+G
+shows all keys, and
+.B Ctrl+Q
+quits.
+.SH PRIVACY
+The page is served on 127.0.0.1 only, to the user who runs
+.BR texink ,
+at an address that changes each time.
+.PP
+Talk needs
+.B claude
+or
+.B codex
+installed and signed in.
+When you ask for something, your words, the marked passage, the title and a little of the text around it are sent to that company.
+Listening uses the browser's speech recognition, which may send the sound to the browser's maker.
+Nothing else is sent.
+.SH ENVIRONMENT
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
+Used in place of
+.I ~/.config
+and
+.IR ~/.local/state .
+.SH FILES
+.TP
+.I ~/.config/texink/config
+Settings, each explained in the file.
+.TP
+.I ~/.local/state/texink
+Unsaved text, what LaTeX said, and the page's pictures.
+.SH SEE ALSO
+.BR latexmk (1),
+.BR pdflatex (1),
+.BR xdg\-open (1)

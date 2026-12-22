@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+# The program says the same version as the package, and starts.
+override_dh_auto_test:
+	test "$$(python3 ./texink --version)" = "texink $$(dpkg-parsechangelog -S Version)"
+
+# Ubuntu programs use the system's own Python.
+execute_after_dh_install:
+	sed -i '1s,.*,#!/usr/bin/python3,' debian/texink/usr/bin/texink
