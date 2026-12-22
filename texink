@@ -451,7 +451,7 @@ def formula(s):
     s = MATRIX.sub(matrix, s)
     s = re.sub(r"\\label\{[^}]*\}|\\(?:left|right|big|Big|bigl|bigr|displaystyle|nonumber|notag|limits)(?![A-Za-z])|\\[,;:!]", "", s)
     s = re.sub(r"\\q?quad(?![A-Za-z])", "   ", s)
-    s = re.sub(r"\\mathbb\s*\{?([A-Z])\}?", lambda m: BLACKBOARD.get(m[1], m[1]), s)
+    s = re.sub(r"\\mathbb\s*(?:\{\s*([A-Z])\s*\}|([A-Z]))", lambda m: BLACKBOARD.get(m[1] or m[2], m[1] or m[2]), s)
     s = re.sub(r"\\([A-Za-z]+)(\s*)", lambda m: GLYPHS.get(m[1]) or (m[1] + " " if m[1] in WORDS else m[0]), s)
     for _ in range(4):
         s = ACCENT.sub(lambda m: "".join(c + ACCENTS[m[1]] for c in (m[2] or m[3] or "").replace(" ", "")), s)
@@ -465,6 +465,8 @@ def formula(s):
         return "".join(table[c] for c in t) if all(c in table for c in t) else HOLD[m[1]] + (t if sum(map(cw, t)) == 1 or t in WORDS else f"({t})")
     for _ in range(3):
         s = re.sub(r"([\^_])\s*(?:\{([^{}]*)\}|([^\s{}\\]))", script, s)
+    for _ in range(3):  # braces that only group are not seen in print; those of a command that is not known here stay
+        s = re.sub(r"(\\[A-Za-z]+\*?(?:\s*\{[^{}]*\})+)|(?<!\\)\{([^{}]*)\}", lambda m: m[1] or m[2], s)
     s = re.sub(r"\s*([=≤≥≈≡≠∼≜∈∉⊂⊆→↦⇒⇔≻≺⪰⪯])\s*", r" \1 ", s)  # air around relations
     return " ".join(re.sub(r"\\([{}%&#_|])", r"\1", s).replace("&", "").replace("-", "−").replace("~", " ").replace("\\ ", " ").replace("\ue000", "^").replace("\ue001", "_").split())
 
@@ -1222,7 +1224,7 @@ class Buffer:
                             rows += [(i, at + p, at + q) for p, q in wrap(part, w)]
                             at += len(part) + 1
                     continue
-                v = views[i] = pretty(x, self.labels) if mode == "text" else writing(x, here) if i == self.row and not self.full else shown(x, mode)
+                v = views[i] = pretty(x, self.labels) if mode == "text" else writing(x, here) if i == self.row and not self.full and mode != "code" else shown(x, mode)
                 rows += [(i, a, b) for a, b in wrap(v.text, w)]
             return rows, views
         here = touched(self.line, self.col)
@@ -1543,16 +1545,26 @@ class Press:
 
     plain = False
 
+    @staticmethod
+    def current(name):
+        """Is the format there, and newer than every file that the preamble read?"""
+        read = {l[6:] for l in slurp(name + ".fls").split("\n") if l.startswith("INPUT ")}
+        try:
+            made = os.path.getmtime(name + ".fmt")
+            return bool(read) and all(os.path.getmtime(os.path.join(os.path.dirname(name), f)) <= made for f in read)
+        except OSError:
+            return False
+
     def precompile(self, work, told):
         """LaTeX with the preamble already read: a formula then takes a third of the time."""
         name = "pre" + self.id[:12]
-        if self.plain or os.path.exists(os.path.join(work, name + ".fmt")):
+        if self.plain or self.current(os.path.join(work, name)):
             return "" if self.plain else name
         for old in glob.glob(glob.escape(work) + "/pre*"):
             os.unlink(old)
         with open(os.path.join(work, name + ".tex"), "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write(self.head + "\n\\dump\n")
-        subprocess.run(["pdflatex", "-ini", "-interaction=nonstopmode", "-jobname=" + name, "&pdflatex", name + ".tex"], timeout=180, **told)
+        subprocess.run(["pdflatex", "-ini", "-recorder", "-interaction=nonstopmode", "-jobname=" + name, "&pdflatex", name + ".tex"], timeout=180, **told)
         self.plain = not os.path.exists(os.path.join(work, name + ".fmt"))
         return "" if self.plain else name
 
@@ -1579,8 +1591,9 @@ class Press:
         with open(os.path.join(work, "page.tex"), "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write("".join(tex))
         pdf = os.path.join(work, "page.pdf")
-        if os.path.exists(pdf):
-            os.unlink(pdf)
+        for old in (pdf, os.path.join(work, "page.log")):  # a run that cannot start must not be taken for the last one
+            if os.path.exists(old):
+                os.unlink(old)
         subprocess.run([engine, "-interaction=nonstopmode"] + (["-fmt=" + ready] if ready else []) + ["page.tex"], timeout=180, **told)
         if ready and "INKNEXT:0" not in slurp(os.path.join(work, "page.log")):  # a new TeX does not read an old format
             os.unlink(os.path.join(work, ready + ".fmt"))
@@ -1984,6 +1997,7 @@ function turned(){ // turned, folded, unfolded, split; or only the keyboard came
  across=key;least=l;fit();back()}
 function shrunk(w,l){ // a browser asking for the desktop site lays out 980 pixels and shrinks them to fit; zooming in is not that
  var v=W.visualViewport?W.visualViewport.scale:1;return w>900&&v<.95&&v<l-.01?v:l}
+function settle(){if(frame){W.cancelAnimationFrame(frame);frame=0;todo()}settled()} // a key moves the slider and leaves it in one go
 function settled(){mine[kind]={size:size,wide:wide};send({'do':'size',kind:kind,size:size,wide:wide})}
 function sizing(on){if(on)stop();D.body.classList[on?'add':'remove']('sizing')}
 function say(t){$('n').textContent=t||''}
@@ -2006,15 +2020,19 @@ function send(m,f){Q.push([m,f]);pump()}
 // ---- writing: one piece of the page is open at a time
 function grow(t){if(W.CSS&&W.CSS.supports&&W.CSS.supports('field-sizing','content'))return;
  var y=W.scrollY;t.style.height='auto';t.style.height=t.scrollHeight+'px';if(W.scrollY!==y)W.scrollTo(0,y)}
+function bare(s){return s.replace(/\r/g,'')} // a text box would turn a lone one into a new line
 function flush(g){
  W.clearTimeout(g.timer);if(g.wait||g.bad)return;g.wait=true;
- send(function(){g.wait=false;var v=g.t.value;return v===g.old?null:{'do':'edit',n:g.n,old:g.old,text:v,at:g.t.selectionStart||0}},
-  function(r,m){if(r.ok){g.old=m.text;say('');if(g.t.value!==g.old)flush(g)}else{g.bad=true;say(r.why)}})}
+ send(function(){g.wait=false;var v=g.t.value;return v===g.old||g.old===g.src&&v===g.first?null:{'do':'edit',n:g.n,old:g.old,text:v,at:g.t.selectionStart||0}},
+  function(r,m){if(r.ok){g.old=m.text;say('');if(g.t.value!==g.old)flush(g)}else{g.bad=true;say(r.why);hold(g)}})}
+function hold(g){ // refused after it was closed: open it again, so that the words can be copied
+ if(ed||g.e.parentNode!==P)return;ed=g;g.held=true;g.talk=false;g.e.classList.remove('talk');if(g.view)g.view.remove();
+ g.t.readOnly=false;D.body.classList.add('writing');grow(g.t)}
 function piece(kind,src,lo,k){
- var g={n:me+(++count),e:D.createElement('div'),t:D.createElement('textarea'),kind:kind,old:src,lo:lo,k:k},t=g.t;
+ var g={n:me+(++count),e:D.createElement('div'),t:D.createElement('textarea'),kind:kind,old:src,lo:lo,k:k,src:src,first:bare(src)},t=g.t;
  g.e.className='ed '+kind;g.e.piece=g;
  if(kind==='m'){g.live=D.createElement('div');g.live.className='live';g.e.appendChild(g.live)}
- t.value=src;t.setAttribute('rows','1');t.spellcheck=kind!=='m';if(kind==='m'){t.setAttribute('autocapitalize','off');t.setAttribute('autocorrect','off')}
+ t.value=g.first;t.setAttribute('rows','1');t.spellcheck=kind!=='m';if(kind==='m'){t.setAttribute('autocapitalize','off');t.setAttribute('autocorrect','off')}
  t.addEventListener('input',function(){grow(t);W.clearTimeout(g.timer);g.timer=W.setTimeout(function(){flush(g)},70)});
  t.addEventListener('keydown',function(ev){keys(g,ev)});
  t.addEventListener('beforeinput',function(ev){ // a phone's keyboard may tell its keys only here
@@ -2024,6 +2042,7 @@ function piece(kind,src,lo,k){
 function focus(g,at){ed=g;grow(g.t);g.t.focus();g.t.setSelectionRange(at,at);D.body.classList.add('writing')}
 function stop(){
  if(!ed)return;var g=ed;ed=null;g.t.readOnly=true;D.body.classList.remove('writing');flush(g);
+ if(g.held&&g.e.parentNode===P){if(E[g.k]&&E[g.k].e.parentNode!==P)P.replaceChild(E[g.k].e,g.e);else g.e.remove()} // the document has its own version of it
  send(function(){return{'do':'close',n:g.n}})}
 function start(b,at){
  var s=E[b.k],g;if(!s)return null;
@@ -2038,15 +2057,17 @@ function split(g){
  var v=g.t.value,a=v.slice(0,g.t.selectionStart).replace(/\s+$/,''),z=v.slice(g.t.selectionEnd).replace(/^\s+/,''),h;
  if(!a||g.bad)return;
  W.clearTimeout(g.timer);h=piece('p',z,g.lo+a.split('\n').length+1,null);
+ h.gap=/\s/.test(v.slice(a.length,g.t.selectionStart)+v.slice(g.t.selectionEnd,v.length-z.length))?' ':''; // for when they are joined again
  P.insertBefore(h.e,g.e.nextSibling);g.t.value=a;grow(g.t);focus(h,0);
  send(function(){return{'do':'split',n:g.n,old:g.old,text:a,after:z,m:h.n}},
   function(r){if(r.ok){g.old=a;if(h.t.value!==h.old)flush(h)}else{h.bad=true;say(r.why)}})}
 function join(g){
- var i=place(g),b=B[i-1],s=b&&E[b.k],h;
+ var i=place(g),b=B[i-1],s=b&&E[b.k],h,to;
  if(i<1||!B[i].glue||!s||s.kind!=='p'||g.bad)return false;
- W.clearTimeout(g.timer);h=piece('p',s.src+g.t.value,b.lo,b.k);
- P.replaceChild(h.e,g.e);s.e.remove();focus(h,s.src.length);
- send(function(){return{'do':'join',n:g.n,m:h.n,old:g.old,lo:b.lo,before:s.src,text:h.t.value,at:s.src.length}},
+ W.clearTimeout(g.timer);to=bare(s.src);if(g.gap&&g.t.value&&!/\s$/.test(to))to+=g.gap;
+ h=piece('p',to+g.t.value,b.lo,b.k);
+ P.replaceChild(h.e,g.e);s.e.remove();focus(h,to.length);
+ send(function(){return{'do':'join',n:g.n,m:h.n,old:g.old,lo:b.lo,before:s.src,text:h.t.value,at:to.length}},
   function(r,m){if(r.ok){h.old=m.text;if(h.t.value!==h.old)flush(h)}else{h.bad=true;say(r.why)}});return true}
 function emph(t){
  var a=t.selectionStart,z=t.selectionEnd,s='\\emph{'+t.value.slice(a,z)+'}';
@@ -2153,7 +2174,7 @@ function agent(){var a=keep('inkAgent');return agents.indexOf(a)>=0?a:agents[0]}
 function name(){$('a').textContent=agent()||'no agent'}
 function ask(){
  var g=talk,q=$('q').value.replace(/^\s+|\s+$/g,'');if(!g||!q)return;
- if(g.open){g.next=q;$('q').value='';return}
+ if(g.open){g.next=(g.next?g.next+'\n':'')+q;$('q').value='';return}
  $('q').value='';grow($('q'));g.open=true;g.base=g.now;g.reply='';$('r').textContent='…';g.id=(g.id||0)+1;paint();
  send({'do':'ask',agent:agent(),n:g.n,id:g.id,before:g.pre.slice(-1500),passage:g.now,after:g.post.slice(0,1500),text:q,lo:g.lo},
   function(r){if(!r.ok){g.open=false;$('r').textContent=r.why;paint()}})}
@@ -2165,10 +2186,10 @@ function answer(d){
  if(d.done){g.open=false;if(d.why||(a>=0&&z<0)){g.now=g.base;$('r').textContent=d.why||'The answer was cut short; your text is as it was.'}
   $('ok').disabled=g.now===g.was}
  if(d.done)paint();else if(!drawing)drawing=W.setTimeout(paint,40);
- if(d.done&&g.next){q=g.next;g.next='';$('q').value=q;ask()}}
+ if(d.done&&g.next){q=g.next;g.next='';t=$('q').value;$('q').value=q;ask();$('q').value=t;grow($('q'))}}
 function end(yes){
  var g=talk;if(!g)return;if(yes&&(g.open||g.now===g.was))return;
- listen(false);talk=null;D.body.classList.remove('talking');send({'do':'hush'});g.t.value=yes?g.pre+g.now+g.post:g.old;stop()}
+ listen(false);talk=null;D.body.classList.remove('talking');send({'do':'hush'});g.t.value=bare(yes?g.pre+g.now+g.post:g.old);stop();if(yes&&g.bad){hold(g);say('This piece changed in the terminal. Your words stay here; copy them before you leave it')}}
 function listen(on){ // the browser's own speech recognition
  var S=W.SpeechRecognition||W.webkitSpeechRecognition;
  if(hear){var h=hear;hear=null;h.stop()}
@@ -2209,7 +2230,7 @@ tap('z',function(){sizing(true)});tap('lx',function(){sizing(false)});
 [0,1,2].forEach(function(i){tap('o'+i,function(){resize(PLAN[i][0],PLAN[i][1]);settled()})});
 $('ls').addEventListener('input',function(){var v=+$('ls').value;soon(function(){resize(v,wide)})});
 $('lw').addEventListener('input',function(){var v=+$('lw').value;soon(function(){note();widen(v>=+$('lw').max?ALL:v);fit();back()})});
-$('ls').addEventListener('change',settled);$('lw').addEventListener('change',settled);grip('gl',-1);grip('gr',1);
+$('ls').addEventListener('change',settle);$('lw').addEventListener('change',settle);grip('gl',-1);grip('gr',1);
 W.addEventListener('resize',turned);if(W.visualViewport)W.visualViewport.addEventListener('resize',turned);
 W.addEventListener('scroll',function(){W.clearTimeout(resting);resting=W.setTimeout(note,Math.max(120,quiet-new Date()))});
 tap('sv',function(){save(false)});tap('t',begin);
@@ -2353,6 +2374,12 @@ class Page:
         b, root = ed.buf, ed.root
         if self.state and self.state["path"] != b.path:
             self.region, self.kept = None, {}
+        r = self.region
+        if r and r["version"] != b.version:  # the terminal changed something: the open piece may have moved
+            lo = self.seek(b.lines(), r["lo"], r["text"])
+            r.update(version=b.version, moved=True)
+            if lo is not None:
+                r.update(lo=lo, hi=lo + r["text"].count("\n"))
         pdf = ed.pdf_state()
         key = (b.path, b.version, b.row, b.col, root, b.dirty, pdf, tuple(self.region.items()) if self.region else None)
         if self.state and self.state["key"] == key:
@@ -2434,7 +2461,7 @@ class Page:
         if r and "@" + r["n"] not in order:
             opened()
         if not order:  # an empty document still needs a place to write
-            n = len(st["lines"]) - 1
+            n = max((at for at, x in zip(st["starts"], st["items"]) if isinstance(x, str)), default=len(st["lines"]) - 1)
             order, rows, fresh = ["empty"], [[n, n, False]], {"empty": ["<p class=n>\u200b</p>", "p", st["lines"][n]]}
         return {"order": order, "rows": rows, "html": fresh, "title": st["title"], "at": f"{st['path']}:{st['row']}:{st['col']}", "words": st["words"],
                 "dirty": st["dirty"], "pdf": st["pdf"], "live": "".join(live) if r and r["kind"] == "m" else None, "look": self.look(), "agents": self.agents}
@@ -2460,8 +2487,8 @@ class Page:
                 known = [None] * 6
         self.faces = [f["file"] if f and f["file"] else "" for f in known[:4]]
         ink, head = known[4] or {"ink": "1A1A1A"}, known[5] or {"bold": True, "italic": False, "centre": False}
-        return "".join("@font-face{font-family:page;font-display:block;src:url(font/%d);font-style:%s;font-weight:%s}"
-                       % (n, "italic" if n % 2 else "normal", "bold" if n > 1 else "normal") for n, f in enumerate(self.faces) if f) \
+        return "".join("@font-face{font-family:page;font-display:block;src:url(font/%d?%s);font-style:%s;font-weight:%s}"
+                       % (n, hashlib.sha1(f.encode("utf-8", "surrogateescape")).hexdigest()[:8], "italic" if n % 2 else "normal", "bold" if n > 1 else "normal") for n, f in enumerate(self.faces) if f) \
             + ":root{--paper:#%s;--ink:#%s;--hw:%s;--hs:%s;--ha:%s}" % (press.paper or "FFFFFF", ink["ink"], "bold" if head["bold"] else "normal",
                                                                        "italic" if head["italic"] else "normal", "center" if head["centre"] else "left")
 
@@ -2542,12 +2569,18 @@ class Page:
             return {"ok": True}
         if what == "screen":  # kept here only, to tell what a screen is like when something looks wrong on it
             self.screens[str(m.get("kind"))[:20]] = str(m.get("text"))[:400]
-            with open(os.path.join(STATE, "screens.json"), "w") as f:
-                json.dump(self.screens, f, indent=1)
+            try:
+                with open(os.path.join(STATE, "screens.json"), "w") as f:
+                    json.dump(self.screens, f, indent=1)
+            except OSError:  # without an answer the page would ask for ever, and send nothing else
+                pass
             return {"ok": True}
         if what == "oops":
-            with open(os.path.join(STATE, "page-errors.txt"), "a", encoding="utf-8", errors="replace") as f:
-                f.write(time.strftime("%F %T ") + str(m.get("text"))[:500] + "\n")
+            try:
+                with open(os.path.join(STATE, "page-errors.txt"), "a", encoding="utf-8", errors="replace") as f:
+                    f.write(time.strftime("%F %T ") + str(m.get("text"))[:500] + "\n")
+            except OSError:
+                pass
             return {"ok": True}
         done, box = threading.Event(), []
         job = (m, done, box)
@@ -2572,6 +2605,19 @@ class Page:
             self.show(ed)
             done.set()
 
+    @staticmethod
+    def seek(lines, lo, old):
+        """Where these lines are now: at lo, or else the nearest place."""
+        old = old.split("\n")
+        if lines[lo:lo + len(old)] == old:
+            return lo
+        near = [k for k in range(len(lines) - len(old) + 1) if lines[k] == old[0] and lines[k:k + len(old)] == old]
+        return min(near, key=lambda k: abs(k - lo)) if near else None
+
+    def hold(self, b, r, lo, text, **new):
+        """The piece that is open on the page, and where it is."""
+        self.region = dict(r, lo=lo, hi=lo + text.count("\n"), text=text, version=b.version, moved=False, **new)
+
     def act(self, ed, m):
         """Do what the page asks. Returns what is wrong, or None."""
         b, what, r = ed.buf, m["do"], self.region
@@ -2584,30 +2630,27 @@ class Page:
             self.region = None
             return None if b.undo(*((b.undos, b.redos) if what == "undo" else (b.redos, b.undos))) else f"Nothing to {what}"
         lines, gone = b.lines(), "This piece changed in the terminal. Your words stay here; copy them before you leave it"
-
-        def find(lo, old):
-            old = old.split("\n")
-            if lines[lo:lo + len(old)] == old:
-                return lo
-            near = [k for k in range(len(lines) - len(old) + 1) if lines[k] == old[0] and lines[k:k + len(old)] == old]
-            return min(near, key=lambda k: abs(k - lo)) if near else None
         if what == "open":
-            lo = find(m["lo"], m["old"])
+            lo = self.seek(lines, m["lo"], m["old"])
             if lo is None:
                 return "This piece has just changed; tap it again"
-            self.region = {"who": m["who"], "n": m["n"], "lo": lo, "hi": lo + m["old"].count("\n"), "kind": m["kind"]}
+            self.hold(b, {"who": m["who"], "n": m["n"], "kind": m["kind"]}, lo, m["old"])
             self.touched = 0
             self.cursor(b, lo, m["old"], m.get("at", 0))
             return None
+        if r and what in ("split", "join") and r["n"] == m["m"]:
+            return None  # sent twice, because the first answer was lost
         if not r or r["n"] != m["n"]:
             return None if what == "close" else gone
         if what == "close":
             self.region = None
-            if not "".join(lines[r["lo"]:r["hi"] + 1]).strip() and len(lines) > r["hi"] - r["lo"] + 1:  # an empty piece leaves no hole
+            sure = r["version"] == b.version and not r["moved"]  # else these may be other lines by now
+            more = any(isinstance(x, str) and x.strip() for x in self.state["items"])  # the only line there is stays
+            if sure and more and not "".join(lines[r["lo"]:r["hi"] + 1]).strip():  # an empty piece leaves no hole
                 hi = r["hi"] + (1 if r["hi"] + 1 < len(lines) and not lines[r["hi"] + 1].strip() else 0)
                 self.put(b, lines, r["lo"], hi, [], 0)
             return None
-        lo = find(r["lo"], m["old"])
+        lo = self.seek(lines, r["lo"], m["old"])
         if what == "edit" and lines[r["lo"]:r["hi"] + 1] == m["text"].split("\n"):
             return None  # sent twice, because the first answer was lost
         if lo is None:
@@ -2615,17 +2658,17 @@ class Page:
         hi, text = lo + m["old"].count("\n"), m["text"].replace("\r\n", "\n")
         if what == "edit":
             self.put(b, lines, lo, hi, text.split("\n"), m.get("at", 0))
-            r.update(lo=lo, hi=lo + text.count("\n"))
+            self.hold(b, r, lo, text)
         elif what == "split":
             new, after = text.split("\n") + [""], m["after"].split("\n")
             self.put(b, lines, lo, hi, new + after, len(text) + 2, True)
-            self.region = dict(r, n=m["m"], lo=lo + len(new), hi=lo + len(new) + len(after) - 1)
+            self.hold(b, r, lo + len(new), m["after"], n=m["m"])
         elif what == "join":
             top = m["lo"] if lines[m["lo"]:m["lo"] + m["before"].count("\n") + 1] == m["before"].split("\n") else None
             if top is None or any(lines[top + m["before"].count("\n") + 1:lo]):
                 return gone
             self.put(b, lines, top, hi, text.split("\n"), m.get("at", 0), True)
-            self.region = dict(r, n=m["m"], lo=top, hi=top + text.count("\n"), kind="p")
+            self.hold(b, r, top, text, n=m["m"], kind="p")
 
     def put(self, b, lines, lo, hi, new, at, step=False):
         """Lines lo to hi become new. A run of typing is one step to undo."""
@@ -2710,7 +2753,9 @@ class Page:
         r = st["region"]
         if r and r["n"] == m["n"]:
             lo, hi = r["lo"], r["hi"]
-        return ("\n\n".join([x for at, x in seen if at < lo][-2:])[-1500:] + "\n\n" + m["before"], m["after"] + "\n\n" + "\n\n".join([x for at, x in seen if at > hi][:1])[:800])
+        before = m["before"] if len(m["before"]) < 1500 else m["before"].partition("\n")[2] or m["before"]  # cut, perhaps, inside a comment
+        before, after = ("\n".join(uncomment(x) for x in t.split("\n") if not x.lstrip().startswith("%")) for t in (before, m["after"]))
+        return ("\n\n".join([uncomment(x) for at, x in seen if at < lo][-2:])[-1500:] + "\n\n" + before, after + "\n\n" + "\n\n".join([uncomment(x) for at, x in seen if at > hi][:1])[:800])
 
 
 def open_url(url):
@@ -3363,7 +3408,8 @@ class Editor:
             origin = (b.row, b.col)
             got = self.ask("Find: ", self.query, lambda t: self.find(t, origin=origin))
             if got is None:
-                b.row, b.col = origin
+                b.row = b.near(origin[0])  # the page may have changed the text meanwhile
+                b.col = min(origin[1], len(b.line))
                 self.msg = ""
             else:
                 self.query = got
