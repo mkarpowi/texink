@@ -2,7 +2,7 @@
 
 A quiet LaTeX editor for the terminal, made for writing on an Android phone or tablet in Termux. It is one Python file, using only the standard library, and it works offline and without X11.
 
-- **It reads as text.** The paragraph you are in shows its LaTeX; the others read as plain prose. The preamble, comments and any notes you name in the settings are hidden, and saved back exactly as they were. ^T shows everything.
+- **It reads as what LaTeX makes of it.** The preamble is a summary of the document, its packages and commands; formulas, tables, lists, captions and references read as text; a figure shows its file and caption. Move into a piece and it turns into its code; move out and it reads again. ^T switches the whole file to code and back. Comments, and any notes you name in the settings, are hidden and saved back exactly as they were.
 - **It makes the PDF for you.** ^S saves and runs `latexmk` in the background; ^E goes to the next error, ^P opens the PDF.
 - **It shows the page.** ^R opens a live preview in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. It follows the cursor as you type.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.

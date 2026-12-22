@@ -21,7 +21,8 @@ In the editor
   ^Space  start selecting (or Shift+arrows), Esc to stop
   ^G  this help   ^Q  quit
 
-The preamble is never shown. A faint "..." line marks hidden notes or comments;
+Everything reads as what LaTeX makes of it: the preamble, figures, formulas,
+tables, lists. Move into a piece and it turns into its code; ^T shows all code. A faint "..." line marks hidden notes or comments;
 hidden text cannot be edited by accident and is saved back exactly as it was.
 The paragraph you are in shows its LaTeX; the others read as plain text.
 
@@ -133,7 +134,7 @@ class Fold:
         self.lines, self.silent = lines, silent
 
 
-def make_view(lines, cfg, full):
+def make_view(lines, cfg, full, head=False):
     """Split a file into editable lines (str) and hidden blocks (Fold)."""
     if full:
         return list(lines)
@@ -148,6 +149,8 @@ def make_view(lines, cfg, full):
                     end = j if not u.split("\\end{document}", 1)[0].strip() else j + 1
                     break
             break
+    if head:
+        start = 0
     runs, i = [], start
     while i < end:
         s = lines[i].strip()
@@ -377,6 +380,276 @@ def count_words(line):
     return len(re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", s))
 
 
+# ---------------------------------------------------------------- LaTeX by what it does
+
+GLYPHS = dict(p.split(":") for p in (
+    "times:× cdot:· cup:∪ cap:∩ circ:∘ star:⋆ ast:∗ pm:± mp:∓ le:≤ leq:≤ ge:≥ geq:≥ ne:≠ neq:≠ approx:≈ equiv:≡ sim:∼ "
+    "in:∈ notin:∉ subset:⊂ subseteq:⊆ to:→ rightarrow:→ mapsto:↦ Rightarrow:⇒ iff:⇔ leftarrow:← infty:∞ partial:∂ nabla:∇ "
+    "sum:∑ prod:∏ int:∫ bigcup:⋃ bigcap:⋂ sqrt:√ forall:∀ exists:∃ emptyset:∅ dots:… ldots:… cdots:⋯ vdots:⋮ lVert:‖ rVert:‖ "
+    "Vert:‖ lvert:| rvert:| langle:⟨ rangle:⟩ prime:′ top:⊤ perp:⊥ otimes:⊗ oplus:⊕ alpha:α beta:β gamma:γ delta:δ epsilon:ε "
+    "varepsilon:ε zeta:ζ eta:η theta:θ iota:ι kappa:κ lambda:λ mu:μ nu:ν xi:ξ pi:π rho:ρ sigma:σ tau:τ phi:φ varphi:φ chi:χ "
+    "psi:ψ omega:ω Gamma:Γ Delta:Δ Theta:Θ Lambda:Λ Xi:Ξ Pi:Π Sigma:Σ Phi:Φ Psi:Ψ Omega:Ω").split())
+UP = dict(zip("0123456789+-=()niTtk⋆∘′∗", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵀᵗᵏ⋆°′*"))
+DOWN = dict(zip("0123456789+-=()aeijkmnoprstx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₖₘₙₒₚᵣₛₜₓ"))
+MATRIX = re.compile(r"\\begin\{([bpvBV]?matrix|cases|array|aligned|split)\}(?:\{[^}]*\})?(.*?)\\end\{\1\}", re.S)
+LISTS = {"itemize", "enumerate", "description", "quote", "quotation", "center", "abstract", "flushleft", "flushright"}
+DISPLAY = MATHENV - {"tikzcd", "tikzpicture", "tabular", "tabular*", "array"}
+FONTS = re.compile(r"\\fontsize\{[^}]*\}\{[^}]*\}|\\(?:thispagestyle|pagestyle|vspace|hspace)\*?\{[^}]*\}|\\(?:selectfont|itshape|bfseries|scshape|"
+                   r"upshape|normalfont|large|Large|LARGE|huge|Huge|normalsize|scriptsize|tiny|vfill|hfill|null)(?![A-Za-z])\s*")
+CREF = re.compile(r"\\([cC]ref|ref|eqref|autoref|pageref)\*?\{([^}]*)\}")
+DOES = {"clearpage": "page break", "newpage": "page break", "cleardoublepage": "page break", "tableofcontents": "contents",
+        "maketitle": "title page", "frontmatter": "front matter", "mainmatter": "main text", "backmatter": "back matter",
+        "sectionbreak": "∗", "scenebreak": "∗", "printendnotes": "endnotes", "appendix": "appendix"}
+
+
+def formula(s):
+    """A formula in plain characters, near enough to read."""
+    def matrix(m):
+        rows = [" ".join(c.strip() for c in r.split("&")) for r in re.split(r"\\\\(?:\[[^\]]*\])?", m[2]) if r.strip()]
+        return ("[" + "; ".join(rows) + "]") if "matrix" in m[1] or m[1] == "array" else ";  ".join(rows)
+    s = MATRIX.sub(matrix, s)
+    s = re.sub(r"\\label\{[^}]*\}|\\(?:left|right|big|Big|bigl|bigr|displaystyle|nonumber|notag|limits)(?![A-Za-z])|\\[,;:!]", "", s)
+    s = re.sub(r"\\q?quad(?![A-Za-z])", "   ", s)
+    for _ in range(4):
+        s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}",
+                   lambda m: "/".join(x if len(x) < 2 or x.isalnum() else f"({x})" for x in m.groups()), s)
+        s = re.sub(r"\\(?:text|mathrm|mathbf|mathbb|mathcal|operatorname|mathit|boldsymbol|mbox|textbf|emph)\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\([A-Za-z]+)\s*", lambda m: GLYPHS.get(m[1], m[1] if m[1] in ("sin", "cos", "exp", "log", "ln", "det", "max", "min", "lim", "dim", "ker") else m[0]), s)
+
+    def script(m):
+        t, table = (m[2] if m[2] is not None else m[3]).strip(), UP if m[1] == "^" else DOWN
+        return "".join(table[c] for c in t) if all(c in table for c in t) else m[1] + (t if len(t) == 1 else f"({t})")
+    for _ in range(3):
+        s = re.sub(r"([\^_])\s*(?:\{([^{}]*)\}|([^\s{}\\]))", script, s)
+    return " ".join(re.sub(r"\\([{}%&#_|])", r"\1", s).replace("&", "").replace("-", "−").replace("~", " ").split())
+
+
+def refer(m, labels):
+    out = []
+    for name in m[2].split(","):
+        num, kind = labels.get(name.strip(), ("", ""))
+        num = num or name.strip()
+        out.append(kind.capitalize() + " " + num if kind and m[1].lower() in ("cref", "autoref") else f"({num})" if m[1] == "eqref" else num)
+    return " and ".join(out)
+
+
+def pretty(line, labels, a=0, b=None, before=""):
+    """A stretch of prose, with formulas and references as they read."""
+    v = shown(line[a:b], "text")
+    cells, p, n = [(c, a, BOLD) for c in before], 0, len(v.text)
+    while p < n:
+        q = p
+        while q < n and v.attrs[q] == v.attrs[p]:
+            q += 1
+        t, at = v.text[p:q], v.attrs[p]
+        if at == MATH:
+            cells += [(c, a + v.offs[p], MATH) for c in formula(re.sub(r"^(\$\$?|\\[(\[])|(\$\$?|\\[)\]])$", "", t))]
+        elif at & DIM and (CREF.search(t) or LAYOUT.search(t)):
+            cells += [(c, a + v.offs[p], 0) for c in LAYOUT.sub("", CREF.sub(lambda m: refer(m, labels), t))]
+        else:
+            cells += [(v.text[k], a + v.offs[k], at) for k in range(p, q)]
+        p = q
+    return Shown(cells, len(line))
+
+
+def card(text, style=0):
+    """Text that stands for LaTeX; it may have several lines."""
+    return Shown([(c, 0, style) for c in text], 0)
+
+
+def table(src, labels):
+    m = re.search(r"\\begin\{(tabular\*?|array)\}", src)
+    k = m.end()
+    for _ in range(2 if m[1].endswith("*") else 1):
+        while k < len(src) and src[k] in " \n[":
+            k = closing(src, k) if src[k] == "[" else k + 1
+        k = closing(src, k) if k < len(src) and src[k] == "{" else k
+    body, rows = src[k:src.find("\\end{" + m[1], k)], []
+    for r in re.split(r"\\\\(?:\[[^\]]*\])?", body):
+        rule = re.search(r"\\(?:hline|toprule|midrule|bottomrule|cline)", r)
+        r = re.sub(r"\\(?:hline|toprule|midrule|bottomrule)|\\cline\{[^}]*\}", "", r).strip()
+        rows += [None] if rule else []
+        rows += [[pretty(c.strip().replace("\n", " "), labels).text for c in re.split(r"(?<!\\)&", r)]] if r else []
+    full = [r for r in rows if r]
+    if not full:
+        return ""
+    wide = [max(width(r[c]) for r in full if c < len(r)) for c in range(max(map(len, full)))]
+    return "\n".join("─" * (sum(wide) + 3 * len(wide) - 3) if r is None else
+                     "   ".join(c + " " * (w - width(c)) for c, w in zip(r, wide)).rstrip() for r in rows)
+
+
+def arguments(s, k):
+    out = []
+    while k < len(s) and (s[k] in "[{" or s[k].isspace()):
+        if s[k].isspace():
+            k += 1
+            continue
+        e = closing(s, k)
+        out.append((s[k], " ".join(s[k + 1:e - 1].split())))
+        k = e
+    return out
+
+
+def setting(src, labels):
+    """What one statement of the preamble does, in a line; None to leave it as it is."""
+    m = re.match(r"\s*\\([A-Za-z@]+)\*?", src)
+    if not m:
+        return None
+    name, args = m[1], arguments(src, m.end())
+    opt, req = [a for k, a in args if k == "["], [a for k, a in args if k == "{"]
+    if name == "documentclass" and req:
+        return "Document   " + req[0] + (" · " + opt[0].replace(",", ", ") if opt else "")
+    if name in ("newcommand", "renewcommand", "providecommand", "DeclareMathOperator") and len(req) > 1:
+        count = opt[0] if opt and opt[0].isdigit() else ""
+        takes = f" ({count} argument{'s' * (count != '1')})" if count else ""
+        does = pretty(req[1], labels).text
+        return f"Command    {req[0]}{takes}" + (f" → {does}" if len(does) < 40 and "\\" not in does and "#" not in does else "")
+    if name in ("newenvironment", "renewenvironment") and req:
+        return "Environment   " + req[0]
+    if name == "newtheorem" and len(req) > 1:
+        return f"Statement  {req[1]}  (environment {req[0]})"
+    if name == "definecolor" and len(req) > 2:
+        return f"Colour     {req[0]} = {req[1]} {req[2]}"
+    if name in ("title", "author", "date") and req:
+        return f"{name.capitalize():10} " + plain(req[0].replace("\\\\", " "))
+    if name in ("input", "include") and req:
+        return "File       " + req[0]
+    if name == "newif":
+        flag = re.search(r"\\newif\s*\\if([A-Za-z]+)", src)
+        return f"Switch     {flag[1]}: {'on' if flag[1] + 'true' in src else 'off'}" if flag else None
+    if name == "newtheoremstyle" and req:
+        return "Statement style, defined: " + req[0]
+    words = {"numberwithin": "Numbering  {0} within each {1}", "theoremstyle": "Statement style: {0}", "crefname": "Reference name  {0}: {1}, {2}",
+             "bibliographystyle": "Bibliography style: {0}", "geometry": "Page       {0}", "hypersetup": "Links      {0}"}
+    if words.get(name) and len(req) >= words[name].count("{"):
+        return words[name].format(*req)
+    said = " · ".join(req)
+    return f"Setting    {name}" + ("  " + said if said and len(said) < 50 and "\\" not in said else "")
+
+
+def plan(items, labels):
+    """{row: (first, last, Shown or None)}: how each piece reads while the cursor is elsewhere. None takes no room."""
+    out, n, i = {}, len(items), 0
+    body = next((k for k, x in enumerate(items) if isinstance(x, str) and "\\begin{document}" in uncomment(x)), -1)
+    text = lambda a, b: "\n".join(uncomment(x) for x in items[a:b + 1] if isinstance(x, str))
+
+    def put(a, b, view):
+        for k in range(a, b + 1):
+            if isinstance(items[k], str):
+                out[k], view = (a, b, view), None
+
+    while i < body:  # the preamble, statement by statement
+        if not isinstance(items[i], str) or not uncomment(items[i]).strip():
+            i += 1
+            continue
+        j = i
+        while j + 1 < body and re.sub(r"\\.", "", text(i, j)).count("{") > re.sub(r"\\.", "", text(i, j)).count("}"):
+            j += 1
+        if re.match(r"\s*\\(?:usepackage|RequirePackage)", items[i]):
+            while j + 1 < body and isinstance(items[j + 1], str) and re.match(r"\s*\\(?:usepackage|RequirePackage)", items[j + 1]):
+                j += 1
+            found = re.findall(r"\\(?:usepackage|RequirePackage)\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}", text(i, j))
+            put(i, j, card("Packages   " + ", ".join(p.replace(",", ", ") + (f" ({' '.join(o.split())})" if o else "") for o, p in found), DIM))
+        else:
+            t = setting(text(i, j), labels)
+            if t:
+                put(i, j, card(t, BOLD if t.startswith(("Document", "Title")) else DIM))
+        i = j + 1
+    if body >= 0:
+        put(body, body, card("─" * 24, DIM))
+    i, lists = body + 1, []
+    while i < n:
+        x = items[i]
+        if not isinstance(x, str):
+            i += 1
+            continue
+        u = uncomment(x)
+        s, m = u.strip(), BEGIN.match(x)
+        name = m[1] if m else "\\[" if s.startswith("\\[") else ""
+        j = i
+        if m and name not in VERBATIM:
+            depth = 0
+            for j in range(i, n):
+                if isinstance(items[j], str):
+                    t = uncomment(items[j])
+                    depth += t.count("\\begin{%s}" % name) - t.count("\\end{%s}" % name)
+                    if depth <= 0:
+                        break
+            else:
+                i += 1  # not closed yet: leave it as code
+                continue
+        elif name == "\\[":
+            while j < n and not (isinstance(items[j], str) and "\\]" in uncomment(items[j])):
+                j += 1
+            if j == n:
+                i += 1
+                continue
+        src = text(i, j)
+        if name in FLOATS:
+            parts = ["▣ " + os.path.basename(g) for g in GRAPHIC.findall(src)]
+            parts += [table(src, labels)] if "\\begin{tabular" in src else ["▣ drawing"] if "\\begin{tikz" in src else []
+            c = re.search(r"\\caption\*?\s*(?:\[[^\]]*\])?\{", src)
+            label = re.search(r"\\label\{([^}]+)\}", src)
+            num = labels.get(label[1], ("",))[0] if label else ""
+            if c:
+                cap = pretty(" ".join(src[c.end():closing(src, c.end() - 1) - 1].split()), labels).text
+                parts.append(("Table " if name.startswith("table") else "Figure ") + num + (". " if num else "") + cap)
+            put(i, j, card("\n".join(parts) or "▣ empty " + name, ITAL))
+        elif name in ("tabular", "tabular*") or name == "center" and "\\begin{tabular" in src:
+            put(i, j, card(table(src, labels)))
+        elif name in ("tikzpicture", "tikzcd"):
+            put(i, j, card("▣ drawing", ITAL))
+        elif name == "\\[" or name in DISPLAY:
+            inner = re.sub(r"^\s*(\\\[|\\begin\{[^}]*\}(\{[^}]*\})?)|(\\\]|\\end\{[^}]*\})\s*[.,;]?\s*$", "", src)
+            label = re.search(r"\\label\{([^}]+)\}", src)
+            num = labels.get(label[1], ("",))[0] if label else ""
+            inner = MATRIX.sub(lambda m: "[" + "; ".join(" ".join(c.strip() for c in r.split("&")) for r in re.split(r"\\\\(?:\[[^\]]*\])?", m[2]) if r.strip()) + "]", inner)
+            lines = [formula(r) for r in re.split(r"\\\\(?:\[[^\]]*\])?", inner) if r.strip()]
+            put(i, j, card("\n".join("    " + l for l in lines) + (f"    ({num})" if num else ""), MATH))
+        elif name in LISTS:
+            out[i] = (i, j, None if name != "abstract" else card("Abstract", BOLD))
+            out[j] = (i, j, None) if j > i else out[i]
+            lists.append([j, name, 0])
+        elif s.startswith("\\item"):
+            while lists and lists[-1][0] < i:
+                lists.pop()
+            k, depth = x.index("\\item") + 5, max(0, len(lists) - 1)
+            sign = "• "
+            if lists and lists[-1][1] == "enumerate":
+                lists[-1][2] += 1
+                sign = f"{lists[-1][2]}. "
+            if x[k:k + 1] == "[":
+                e = closing(x, k)
+                sign, k = x[k + 1:e - 1] + "  ", e
+            k += len(x[k:]) - len(x[k:].lstrip())
+            v = pretty(x, labels, k)
+            out[i] = (i, i, Shown([(c, 0, 0) for c in "  " * depth + sign] + list(zip(v.text, v.offs, v.attrs)), len(x)))
+            i += 1
+            continue
+        else:
+            c = re.fullmatch(r"\\([A-Za-z]+)\*?\s*((?:\{.*\})?)", s)
+            bare = LAYOUT.sub("", FONTS.sub("", s)).strip()
+            if c and c[1] in DOES and not c[2]:
+                put(i, i, card("∗" if DOES[c[1]] == "∗" else f"· {DOES[c[1]]} ·", DIM))
+            elif c and c[1] in ("input", "include", "subfile"):
+                put(i, i, card("→ " + c[2].strip("{}"), DIM))
+            elif GRAPHIC.fullmatch(s):
+                put(i, i, card("▣ " + os.path.basename(GRAPHIC.fullmatch(s)[1]), ITAL))
+            elif s and not bare:
+                put(i, i, card("· layout ·", DIM))
+            elif bare != s and (FONTS.search(s) or s[0] == "{" and closing(s, 0) == len(s)):  # text with its size and font set by hand
+                bare = re.sub(r"\\\\(?:\[[^\]]*\])?", " ", bare).replace("\\today", "(today)").replace("\\textcopyright", "©")
+                while bare.startswith("{") and closing(bare, 0) == len(bare):
+                    bare = bare[1:-1].strip()
+                put(i, i, card(" ".join(pretty(bare, labels).text.split())))
+            elif s and not LAYOUT.sub("", SILENT.sub("", s)).strip():
+                put(i, i, card("· " + " ".join(re.findall(r"\\([A-Za-z]+)", s)) + " ·", DIM))
+            i += 1
+            continue
+        i = i + 1 if name in LISTS and not (name == "center" and "\\begin{tabular" in src) else j + 1
+    return out
+
+
 # ---------------------------------------------------------------- projects
 
 def is_root(path):
@@ -593,11 +866,15 @@ class Buffer:
         self.path, self.cfg = path, cfg
         self.full, self.row, self.col, self.anchor, self.goal = False, 0, 0, None, None
         self.undos, self.redos, self.kind, self.version, self.top = [], [], None, 0, 0
-        self.cache, self.laid = {}, (None, None)
+        self.cache, self.laid, self.labels = {}, (None, None), {}
         self.load()
-        self.row = self.near(0)
+        self.row = self.near(self.start())
         while self.row + 1 < len(self.items) and not self.line.strip() and isinstance(self.items[self.row + 1], str):
             self.row += 1
+
+    def start(self):
+        """Where the text begins: after the preamble."""
+        return next((i + 1 for i, x in enumerate(self.items) if isinstance(x, str) and "\\begin{document}" in uncomment(x)), 0)
 
     # -- file
     def load(self):
@@ -609,7 +886,7 @@ class Buffer:
     def set_text(self, t):
         crlf = t.count("\r\n")
         self.eol = "\r\n" if crlf and crlf == t.count("\n") else "\n"
-        self.items = make_view(t.split(self.eol), self.cfg, self.full)
+        self.items = make_view(t.split(self.eol), self.cfg, self.full, True)
         self.version += 1
 
     def lines(self):
@@ -633,7 +910,7 @@ class Buffer:
         return self.cache[key]
 
     def words(self):
-        return self.memo("words", lambda: sum(count_words(x) for x in self.items if isinstance(x, str)))
+        return self.memo("words", lambda: sum(count_words(x) for x in self.items[self.start():] if isinstance(x, str)))
 
     def title(self):
         return self.memo("title", lambda: doc_title(self.path, "\n".join(self.lines())))
@@ -713,7 +990,7 @@ class Buffer:
     def toggle(self):
         no, col = self.file_line(), self.col
         self.full = not self.full
-        self.items = make_view(self.lines(), self.cfg, self.full)
+        self.items = make_view(self.lines(), self.cfg, self.full, True)
         self.version += 1
         self.anchor = self.kind = self.goal = None
         self.col = min(col, len(self.line)) if self.go_line(no) else 0
@@ -823,6 +1100,7 @@ class Buffer:
     def layout(self, w):
         def make():
             rows, views, env = [], {}, None
+            reads = {} if self.full else self.memo("plan", lambda: plan(self.items, self.labels))
             for i, x in enumerate(self.items):
                 if isinstance(x, Fold):
                     if not x.silent:
@@ -838,7 +1116,15 @@ class Buffer:
                         env = None
                     else:
                         mode = "code" if env in VERBATIM else "raw"
-                v = views[i] = shown(x, mode)
+                a, b, v = reads.get(i, (i, i, False))
+                if v is not False and not a <= self.row <= b:
+                    if v:
+                        views[i], at = v, 0
+                        for part in v.text.split("\n"):
+                            rows += [(i, at + p, at + q) for p, q in wrap(part, w)]
+                            at += len(part) + 1
+                    continue
+                v = views[i] = pretty(x, self.labels) if mode == "text" else shown(x, mode)
                 rows += [(i, a, b) for a, b in wrap(v.text, w)]
             return rows, views
         key = (w, self.row, self.version)
@@ -1491,7 +1777,7 @@ class Page:
         if self.state and self.state[0] == state:
             return
         items, row, col = list(b.items), b.row, b.col
-        if b.full:
+        if b.full or b.start():
             no, at = b.file_line(), 0
             items = make_view(b.lines(), self.cfg, False)
             for row, x in enumerate(items):
@@ -1677,6 +1963,8 @@ class Editor:
             b.row, b.col = b.near(b.row), 0
         self.buf, self.free, self.err = b, False, -1
         self.root = find_root(path)
+        b.labels = read_aux(os.path.splitext(self.root)[0] + ".aux") if self.root else {}
+        b.version += 1
         if line is not None:
             if not b.go_line(line):
                 b.toggle()
