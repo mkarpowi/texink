@@ -33,6 +33,7 @@ On the page (^R)
   mark some text and press Talk (or ^K): say what you want, by typing or dictating,
   and watch the text change as you talk; Keep it, or go Back to mine
   voice: a conversation aloud. Say "keep it", "go back", "read it" or "stop"; tap to interrupt
+  the microphone button (or ^M) turns the microphone off and on; the conversation goes on
   Aa  size and width of the text: Relaxed, Balanced or Page, or your own;
   on a wide screen, drag the handle at either edge of the text
   ^S  save     ^I  \\emph{...}     ^Z  undo (when nothing is open)
@@ -46,7 +47,7 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "texink", "config")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "texink")
 TERMUX = "/data/data/com.termux/files/usr"
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 
 DEFAULTS = """\
 [texink]
@@ -1946,7 +1947,7 @@ button{font:inherit;color:inherit;background:none;border:0;min-width:calc(48px*v
 #f{display:flex;align-items:flex-end;gap:.3em}#q{flex:1;padding:.5em .7em;border-radius:.6em;background:rgba(128,110,80,.13);max-height:6em;overflow:auto}
 .small #k>div,.low #k>div{display:flex;flex-wrap:wrap;align-items:center;gap:.3em}.small #f{display:contents}.small #r,.small #q{flex:1 0 100%%;box-sizing:border-box}
 .small #k button{font-size:.9em;padding:.3em .55em}.low #k>div{max-width:none;flex-wrap:nowrap}.low #r{flex:1 1 0;max-height:2.8em}.low #f{flex:1.5 1 0}.low #q{max-height:3em}
-#go,#ok{background:#b5482a;color:#fff}#m{min-width:5.4em}#m.on{background:#b5482a;color:#fff}
+#go,#ok{background:#b5482a;color:#fff}#m{min-width:5.4em}#u{background:#b5482a;color:#fff}#u.off{background:none;color:inherit;box-shadow:inset 0 0 0 1px rgba(128,110,80,.5)}#u svg{display:block;margin:auto;width:1.45em;height:1.45em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#u .x{display:none}#u.off .x{display:inline}#m.on{background:#b5482a;color:#fff}
 #l{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:calc(16px*var(--u));line-height:1.4;padding-bottom:env(safe-area-inset-bottom,0px)}
 #l>div{max-width:30em;margin:0 auto;padding:.7em 1.2em .9em}.sizing #l{display:block}.sizing #s{display:none}
 #lo{display:flex;gap:.5em}#lo button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:1px solid rgba(128,110,80,.35)}
@@ -1962,7 +1963,7 @@ button{font:inherit;color:inherit;background:none;border:0;min-width:calc(48px*v
 <div id=l><div><div id=lo><button id=o0><b style="font-size:1.875em">Aa</b>Relaxed</button><button id=o1><b style="font-size:1.5625em">Aa</b>Balanced</button><button id=o2><b style="font-size:1.25em">Aa</b>Page</button></div>
 <label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=20 max=80></label>
 <div id=lf><span id=ln></span><button id=lx>Done</button></div></div></div>
-<div id=k><div><div id=r></div><div id=f><button id=a></button><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=y></button><button id=m>voice</button><button id=go>send</button></div>
+<div id=k><div><div id=r></div><div id=f><button id=a></button><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=y></button><button id=u><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class=x d="M4 3l16 18"/></svg></button><button id=m>voice</button><button id=go>send</button></div>
 <button id=ok>Keep</button><button id=no>Back to mine</button></div></div><script>var INK=%(mine)s;</script><script>
 %(script)s
 </script></body></html>"""
@@ -2219,7 +2220,7 @@ function end(yes){
  voice(false);talk=null;D.body.classList.remove('talking');send({'do':'hush'});g.t.value=bare(yes?g.pre+g.now+g.post:g.old);stop();if(yes&&g.bad){hold(g);say('This piece changed in the terminal. Your words stay here; copy them before you leave it')}}
 
 // ---- by voice: say it, watch the text change, hear the answer, and say the next thing; with the browser's own ears and mouth
-var chat=false,said='',silent=0,speaking=false,turn=0,watch=0,mouth=null;
+var chat=false,muted=keep('inkMute')==='1',left=null,said='',silent=0,speaking=false,turn=0,watch=0,mouth=null;
 function ears(){return W.SpeechRecognition||W.webkitSpeechRecognition}
 function tongues(){ // the languages this browser is set to, and English
  var l=[],n=W.navigator,i,c,a=(n.languages||[n.language]).concat('en-US');
@@ -2227,28 +2228,37 @@ function tongues(){ // the languages this browser is set to, and English
  return l}
 function tongue(){var l=tongues(),k=keep('inkTongue');return l.indexOf(k)>=0?k:l[0]}
 function signs(){
- $('m').textContent=speaking?'speaking':chat?'listening':'voice';$('m').classList[chat?'add':'remove']('on');
+ $('m').textContent=speaking?'speaking':!chat?'voice':muted?'mic off':'listening';$('m').classList[speaking||chat&&!muted?'add':'remove']('on');
+ var u=$('u'),t=muted?'The microphone is off. Turn it on (Ctrl+M)':'The microphone is on. Turn it off (Ctrl+M)';
+ u.style.display=chat?'':'none';u.classList[muted?'add':'remove']('off');u.setAttribute('aria-label',t);u.setAttribute('title',t);
  $('y').textContent=tongue().slice(0,2).toUpperCase();$('y').style.display=chat&&tongues().length>1?'':'none'}
 function voice(on){chat=!!on&&!!ears();silent=0;hush();deaf();if(chat)listen();signs()}
+function mute(on){ // off means off at once: what it has heard so far waits in the box, and is not sent; the conversation goes on
+ var q=$('q');if(on&&hear&&said)left={all:q.value,typed:hear.lead};
+ if(!on&&left){if(q.value===left.all)q.value=left.typed;left=null}
+ muted=on;keep('inkMute',on?'1':'');silent=0;if(on)deaf();else listen();signs()}
 function deaf(){var h=hear;hear=null;said='';if(h){h.onresult=h.onerror=h.onend=null;if(h.abort)h.abort();else h.stop()}}
 function hush(){turn++;speaking=false;W.clearTimeout(watch);if(W.speechSynthesis)W.speechSynthesis.cancel()}
 function listen(){ // one phrase at a time, which phones do reliably
- var h;if(!chat||hear||speaking||!talk)return;
- h=hear=new (ears())();said='';h.interimResults=true;h.lang=tongue();
- h.onresult=function(ev){said=ev.results[ev.results.length-1][0].transcript;$('q').value=said;grow($('q'))};
+ var h;if(!chat||muted||hear||speaking||!talk)return;
+ h=hear=new (ears())();said='';h.lead=$('q').value; // typed while the microphone was off
+ h.interimResults=true;h.lang=tongue();
+ h.onresult=function(ev){said=ev.results[ev.results.length-1][0].transcript;$('q').value=joined(h.lead,said);grow($('q'))};
  h.onerror=function(ev){if(ev.error==='no-speech'||ev.error==='aborted')return;$('r').textContent='The microphone is not available ('+ev.error+').';chat=false};
  h.onend=function(){var s=said;if(hear!==h)return;hear=null;said='';
-  if(s){silent=0;obey(s)}else if(!talk.open&&++silent>2)chat=false; // nobody there; while an answer is on its way, being quiet is only waiting
+  if(s){silent=0;obey(s,h.lead)}else if(!talk.open&&++silent>2)chat=false; // nobody there; while an answer is on its way, being quiet is only waiting
   listen();signs()};
  try{h.start()}catch(e){hear=null;chat=false}}
-function obey(s){ // a few words are for the page itself; only when they are all that was said
- var w=s.toLowerCase().replace(/[.,!?]/g,'').replace(/^\s+|\s+$/g,'');$('q').value='';
+function joined(a,b){return a&&!/\s$/.test(a)?a+' '+b:a+b}
+function obey(s,lead){ // a few words are for the page itself; only when they are all that was said
+ var w=s.toLowerCase().replace(/[.,!?]/g,'').replace(/^\s+|\s+$/g,'');$('q').value=lead;
  if(/^(ok |okay |yes |tak )?(keep( it| this| that)?|zachowaj( to)?|zostaw( to)?)$/.test(w)){
   if(talk.open||talk.now===talk.was)speak(talk.open?'Not finished yet.':'Nothing has changed yet.','en-US');else end(true)}
  else if(/^((go )?back( to mine)?|discard( it)?|cofnij( to)?|wróć)$/.test(w))end(false);
  else if(/^(stop( listening)?|quiet|be quiet|cisza|koniec)$/.test(w)){chat=false}
  else if(/^(please )?read( it| this| that)?( out| back)?( aloud| loud| to me)?$|^(prze)?czytaj( to)?$/.test(w))speak(plain(talk.now),R.lang||'en');
- else{$('q').value=s;ask()}}
+ else if(/^(mute( the)?( mic(rophone)?)?|(turn (the )?)?mic(rophone)? off|turn off the mic(rophone)?|wycisz( mikrofon)?|wyłącz mikrofon)$/.test(w))mute(true);
+ else{$('q').value=joined(lead,s);ask()}}
 function plain(s){ // LaTeX as one would read it out
  return s.replace(/(^|[^\\])%.*/g,'$1').replace(/\\(label|cite[a-z]*|index)\*?(\[[^\]]*\])*\{[^}]*\}/g,'').replace(/\\(begin|end)\{[^}]*\}/g,'').replace(/\\[a-zA-Z]+\*?/g,' ').replace(/\\(.)/g,'$1').replace(/``|''/g,'"').replace(/---?/g,', ').replace(/[{}$~^_&]/g,' ').replace(/\s+/g,' ').replace(/ ([.,;:!?])/g,'$1')}
 function speak(s,lang){ // sentence by sentence: browsers lose their voice in long ones
@@ -2285,6 +2295,7 @@ D.addEventListener('keydown',function(ev){
  var c=ev.ctrlKey||ev.metaKey,k=ev.key;if(k==='Escape')sizing(false);if(!c)return;
  if(k==='s'){ev.preventDefault();save(false)}else if(k==='p'){ev.preventDefault();save(true)}
  else if(k==='k'){ev.preventDefault();begin()}
+ else if(k==='m'&&talk&&chat){ev.preventDefault();mute(!muted)}
  else if(!ed&&(k==='z'||k==='y')){ev.preventDefault();send({'do':k==='z'?'undo':'redo'})}});
 function save(show){if(ed&&!talk)flush(ed);send({'do':'save',show:show},function(r){say(r.ok?'':r.why)})}
 function tap(i,f){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()});$(i).addEventListener('click',f)}
@@ -2296,10 +2307,10 @@ $('ls').addEventListener('change',settle);$('lw').addEventListener('change',sett
 W.addEventListener('resize',turned);if(W.visualViewport)W.visualViewport.addEventListener('resize',turned);
 W.addEventListener('scroll',function(){W.clearTimeout(resting);resting=W.setTimeout(note,Math.max(120,quiet-new Date()))});
 tap('sv',function(){save(false)});tap('t',begin);
-tap('go',ask);tap('ok',function(){end(true)});tap('no',function(){end(false)});tap('m',function(){if(speaking){hush();listen();signs();return}voice(!chat);keep('inkVoice',chat?'1':'')}); // a tap while it speaks: your turn
+tap('go',ask);tap('ok',function(){end(true)});tap('no',function(){end(false)});tap('m',function(){if(speaking){hush();listen();signs();return}if(!chat&&muted)mute(false);voice(!chat);keep('inkVoice',chat?'1':'')});tap('u',function(){mute(!muted)}); // a tap while it speaks: your turn
 tap('y',function(){var l=tongues();keep('inkTongue',l[(l.indexOf(tongue())+1)%l.length]);voice(true)});
 tap('a',function(){if(talk&&talk.open||agents.length<2)return;keep('inkAgent',agents[(agents.indexOf(agent())+1)%agents.length]);name();send({'do':'warm',agent:agent()})});
-$('q').addEventListener('input',function(){if(chat)voice(false);grow($('q'))}); // typing: then by hand
+$('q').addEventListener('input',function(){if(chat&&!muted)voice(false);grow($('q'))}); // typing: then by hand, unless the microphone is off anyway
 $('q').addEventListener('keydown',function(ev){if(ev.isComposing)return;if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();
  if((ev.ctrlKey||ev.metaKey)||!$('q').value)end(true);else ask()}else if(ev.key==='Escape')end(false)});
 if(!ears())$('m').style.display='none';signs();

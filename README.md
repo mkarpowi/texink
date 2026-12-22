@@ -16,6 +16,8 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
 - **You can talk a passage through.** Mark some text on the page, press Talk, and say what you want, by typing or dictating. Claude or Codex answers through its own command-line program, and you see the text change, with every change marked, while you talk. Nothing enters your document until you press Keep.
 
   Or have the conversation aloud: tap **voice** and speak. The text changes, the answer is read to you, and it listens again. Say "keep it", "go back", "read it to me" or "stop", in English or Polish; tap the button while it speaks to take your turn, and the button beside it to change the language it listens for, if your browser is set to more than one.
+
+  The microphone button, or Ctrl+M, turns the microphone off and on. Off means off at once: nothing more is heard, what was heard so far is not sent, and it stays off, also the next time you talk, until you turn it on. The conversation goes on meanwhile: type, and the answer is still read to you.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 
 ```
@@ -35,7 +37,7 @@ On Ubuntu 22.04 or later, install the package. If there is one under [Releases](
 sudo apt install git build-essential debhelper
 git clone https://github.com/mkarpowi/texink && cd texink
 dpkg-buildpackage -us -uc -b
-sudo apt install ../texink_0.9.0_all.deb
+sudo apt install ../texink_*_all.deb
 ```
 
 This brings LaTeX and everything else that texink needs, several hundred megabytes if you have no LaTeX yet. `sudo apt remove texink` takes the program away and leaves your documents, settings and unsaved copies.
@@ -46,7 +48,7 @@ It needs Python 3.9 or later and a TeX distribution with `latexmk`. The page als
 
 Settings are in `~/.config/texink/config`; `theme` can be `paper`, `night` or `terminal` (your terminal's own colours). The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time, and on Linux only to the user who runs texink.
 
-Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. Voice uses the browser's own speech recognition and voices, which may send the sound and the words read out to the browser's maker. Chrome has both; Firefox has no speech recognition, so the button is not shown there. The microphone is off while texink speaks, after three silences, and when you leave the page. Your keyboard's dictation works too.
+Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. Voice uses the browser's own speech recognition and voices, which may send the sound and the words read out to the browser's maker. Chrome has both; Firefox has no speech recognition, so the button is not shown there. The microphone is off when you turn it off, while texink speaks, after three silences, and when you leave the page. Your keyboard's dictation works too.
 
 ## Phones, foldables and tablets
 
