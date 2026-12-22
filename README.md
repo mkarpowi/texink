@@ -6,13 +6,13 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
 - **It makes the PDF for you.** ^S saves and runs `latexmk` in the background; ^E goes to the next error, ^P opens the PDF.
 - **You read and write on the page.** ^R, or `texink write`, opens the document in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. Tap a paragraph and write in it, in the same type; tap an equation or a figure and its code opens under the picture. The terminal follows, and either one can save and undo. **Aa** sets the size and the width of the text, with three places to start from:
 
-  | | size | characters in a line | for |
+  | | in the hand | a tablet on its side, as a laptop | for |
   |---|---|---|---|
-  | Relaxed | 24 px | up to 50 | long reading, tired eyes |
-  | Balanced | 21 px | up to 55 | writing every day |
-  | Page | 17 px | up to 70 | judging the text as printed, seeing more at once |
+  | Relaxed | 24 px, 50 characters in a line | 30 px, 70 characters | long reading, tired eyes |
+  | Balanced | 21 px, 55 characters | 26 px, 80 characters | writing every day |
+  | Page | 17 px, 70 characters | 21 px, 80 characters | judging the text as printed, seeing more at once |
 
-  On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). Each kind of screen keeps its own choice, so a folded phone and its open screen can differ. The sliders stop at 80 characters, the most that [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
+  On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). Each kind of screen keeps its own choice, so a folded phone and its open screen can differ. Or set your own: drag the handle at either edge of the text, or use the sliders, up to the whole screen. [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises at most 80 characters. In the terminal, Alt+← and Alt+→ make the text narrower or wider. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
 - **You can talk a passage through.** Mark some text on the page, press Talk, and say what you want, by typing or dictating. Claude or Codex answers through its own command-line program, and you see the text change, with every change marked, while you talk. Nothing enters your document until you press Keep.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 
@@ -47,7 +47,7 @@ proot-distro install ubuntu
 proot-distro login ubuntu
 ```
 
-and in Ubuntu:
+and in Ubuntu, where this logs you in as root, as `apt` needs:
 
 ```
 apt update
@@ -56,7 +56,7 @@ git clone https://github.com/mkarpowi/texink ~/texink
 mkdir -p ~/.local/bin && ln -s ~/texink/texink ~/.local/bin/texink
 ```
 
-If `texink` is not found, log in again, or add `~/.local/bin` to your `PATH`. Add whatever fonts and packages your documents use. On Samsung devices, add Termux to Settings → Battery → Background usage limits → Never auto sleeping apps, so that texink is not stopped while the browser is in front.
+If `texink` is not found, log in again, or add `~/.local/bin` to your `PATH`. Add whatever fonts and packages your documents use. If you work in Ubuntu as another user, run the last two lines as that user; fonts and packages for TeX can also go in that user's own `~/texmf`, without root. On Samsung devices, add Termux to Settings → Battery → Background usage limits → Never auto sleeping apps, so that texink is not stopped while the browser is in front.
 
 If something looks wrong on a screen, `~/.local/state/texink/screens.json` and `page-errors.txt` say what the browser reported. They stay on your device.
 

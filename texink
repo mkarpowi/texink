@@ -20,6 +20,7 @@ In the editor
   ^X  cut         ^C  copy        ^V  paste   (no selection: the paragraph)
   ^U  \\emph{...}  ^W  delete the word before the cursor
   ^Space  start selecting (or Shift+arrows), Esc to stop
+  Alt+Left, Alt+Right  narrower or wider text
   ^G  this help   ^Q  quit
 
 Everything reads as what LaTeX makes of it: the preamble, figures, formulas,
@@ -31,7 +32,8 @@ On the page (^R)
   tap a piece to write in it; Enter starts a new paragraph, arrows go on, Esc closes
   mark some text and press Talk (or ^K): say what you want, by typing or dictating,
   and watch the text change as you talk; Keep it, or go Back to mine
-  Aa  size and width of the text: Relaxed, Balanced or Page, or your own
+  Aa  size and width of the text: Relaxed, Balanced or Page, or your own;
+  on a wide screen, drag the handle at either edge of the text
   ^S  save     ^I  \\emph{...}     ^Z  undo (when nothing is open)
 
 Settings: ~/.config/texink/config
@@ -1365,6 +1367,8 @@ class Terminal:
             q = nums.split(";")
             name = TILDE.get(q[0]) if last == "~" else ARROWS.get(last)
             mod = int(q[1]) - 1 if len(q) > 1 and q[1].isdigit() else 0
+            if mod == 2 and name in ("left", "right"):
+                return "a-" + name, None
             return (("c-" if mod & 4 else "") + ("s-" if mod & 1 else "") + name if name else "none"), None
         if re.match(r"\x1b\[[<?0-9;]*$", b) or b in ("\x1b", "\x1bO"):
             return None
@@ -1910,11 +1914,14 @@ button{font:inherit;color:inherit;background:none;border:0;min-width:calc(48px*v
 #lo b{font-weight:inherit;line-height:1.3}#lo .on{border-color:#b5482a;box-shadow:inset 0 0 0 1px #b5482a}
 #l label{display:flex;align-items:center;gap:.8em;margin-top:.2em}.low #l>div{max-width:52em;padding:.3em 1.2em;display:grid;grid-template-columns:1fr 1fr;column-gap:1.5em}.low #lo{grid-row:1/3}.low #lf{grid-column:1/3}#l label span{width:3em}#l input{flex:1;min-width:0;height:calc(44px*var(--u));margin:0;accent-color:#b5482a}
 #lf{display:flex;align-items:center;font-style:italic}#ln{flex:1}
+.g{position:fixed;top:50%%;width:calc(36px*var(--u));height:calc(110px*var(--u));margin:calc(-55px*var(--u)) 0 0 calc(-18px*var(--u));touch-action:none;cursor:ew-resize}
+.g:before{content:"";position:absolute;left:calc(50%% - 2px*var(--u));top:28%%;width:calc(4px*var(--u));height:44%%;border-radius:2px;background:var(--ink);opacity:.16}
+.g:hover:before,.g.on:before{background:#b5482a;opacity:.8}.small .g,.talking .g{display:none}
 .off #p{opacity:.55}.off:after{content:"texink is closed";position:fixed;left:1em;top:.6em;font-style:italic}
-</style><body><div id=p></div>
+</style><body><div id=p></div><div id=gl class=g></div><div id=gr class=g></div>
 <div id=s><span id=w></span><span id=n></span><button id=t>Talk</button><button id=sv></button><button id=z>Aa</button></div>
 <div id=l><div><div id=lo><button id=o0><b style="font-size:1.875em">Aa</b>Relaxed</button><button id=o1><b style="font-size:1.5625em">Aa</b>Balanced</button><button id=o2><b style="font-size:1.25em">Aa</b>Page</button></div>
-<label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=30 max=80></label>
+<label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=20 max=80></label>
 <div id=lf><span id=ln></span><button id=lx>Done</button></div></div></div>
 <div id=k><div><div id=r></div><div id=f><button id=a></button><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=m>mic</button><button id=go>send</button></div>
 <button id=ok>Keep</button><button id=no>Back to mine</button></div></div><script>var INK=%(mine)s;</script><script>
@@ -1930,24 +1937,38 @@ function keep(k,v){try{if(v===undefined)return W.localStorage.getItem(k);W.local
 // ---- size and width. Three places to start from:
 // Relaxed: reading was easiest from 24 px, 18 points, up (Rello and others 2016); Balanced: 55 characters in a line were
 // understood better than 100 and judged easiest (Dyson 2004); Page: 70, about what a printed book has.
-// Each kind of screen keeps its own choice: a phone or a folded cover, an open Fold, a tablet (Android's own classes).
-var PLAN=[[24,50],[21,55],[17,70]],mine=typeof INK==='undefined'?{}:INK,size=21,wide=55,per=2.37,kind='',across='',least=1,held=null,quiet=0,resting=0;
+// A tablet on its side, as a laptop, stands further from the eyes: larger letters, and up to the 80 characters that WCAG allows.
+// Each kind of screen keeps its own choice: compact, a phone or a folded cover; sideways, a phone on its side; medium, an open
+// Fold or a tablet upright; expanded, a tablet on its side.
+var HAND=[[24,50],[21,55],[17,70]],DESK=[[30,70],[26,80],[21,80]],PLAN=HAND,mine=typeof INK==='undefined'?{}:INK,size=21,wide=55,per=2.37,kind='',across='',least=1,held=null,quiet=0,resting=0,room=80,column=0,frame=0,todo=null,ALL=400;
 function flag(c,on){D.body.classList[on?'add':'remove'](c)}
-function fit(){ // per: how many characters of this font go into one em
- var t='The boat was old and slow, and nobody on it said anything, because the lake was still and the light had begun to turn.',
-  e=D.createElement('span'),w=(R.clientWidth||W.innerWidth)*least,k=w<600?'compact':w<840?'medium':'expanded',n,i;
- if(k!==kind){kind=k;size=(mine[k]||{}).size||21;wide=(mine[k]||{}).wide||55}
+function measure(){ // how many characters of this font go into one em
+ var t='The boat was old and slow, and nobody on it said anything, because the lake was still and the light had begun to turn.',e=D.createElement('span');
  e.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-size:100px';e.textContent=t;D.body.appendChild(e);
- if(e.offsetWidth)per=t.length*100/e.offsetWidth;e.remove();
- n=Math.round(Math.min(wide,(w-2*Math.max(20,.9*size))/size*per));
+ if(e.offsetWidth)per=t.length*100/e.offsetWidth;e.remove()}
+function fonts(){measure();fit();if(D.fonts)D.fonts.ready.then(function(){measure();fit()})}
+function fit(){
+ var all=R.clientWidth||W.innerWidth,w=all*least,c=W.screen||{},k=w<600?'compact':Math.min(c.width,c.height)<600?'sideways':w>=840&&c.width>c.height?'expanded':'medium',n,i,x;
+ if(k!==kind){kind=k;PLAN=k==='expanded'?DESK:HAND;size=(mine[k]||{}).size||PLAN[1][0];wide=(mine[k]||{}).wide||PLAN[1][1]}
+ room=(w-2*Math.max(20,.9*size))/size*per;n=Math.round(Math.min(wide,room));column=Math.min(wide,room)/per*size/least;
  R.style.setProperty('--u',(1/least).toFixed(3));R.style.setProperty('--s',+(size/least).toFixed(1)+'px');R.style.setProperty('--w',(wide/per).toFixed(2)+'em');
- R.style.setProperty('--l',(1.5+Math.max(0,n-55)*.003).toFixed(3)); // the eye needs more room to come back from a longer line
+ R.style.setProperty('--l',(1.5+Math.min(.2,Math.max(0,n-55)*.003)).toFixed(3)); // the eye needs more room to come back from a longer line
  flag('slim',n<45); // stretched to both edges, short lines get holes
  flag('small',w<600);flag('low',W.innerHeight*least<480);
- $('ls').value=size;$('lw').value=wide;
- $('ln').textContent='About '+n+' characters in a line'+(n<wide?', all this screen holds':'');
+ x=Math.min(column/2+20/least,all/2-44/least);$('gl').style.left=(all/2-x)+'px';$('gr').style.left=(all/2+x)+'px'; // clear of the edges, where Android swipes back
+ $('ls').value=size;$('lw').max=Math.round(room);$('lw').value=n;
+ $('ln').textContent='About '+n+' characters in a line'+(wide>room?', all this screen holds':n>80?'; up to 80 is easier to read':'');
  for(i=0;i<3;i++)$('o'+i).classList[PLAN[i][0]===size&&PLAN[i][1]===wide?'add':'remove']('on');
  if(ed)grow(ed.t)}
+function soon(f){if(!W.requestAnimationFrame){f();return}todo=f;if(!frame)frame=W.requestAnimationFrame(function(){frame=0;todo()})}
+function widen(v){wide=v>=room-.5?ALL:Math.max(20,v)} // as wide as this screen: then as wide as it ever gets
+function grip(id,side){ // drag an edge of the text; the other one goes along
+ var g=$(id),from=null,was;
+ g.addEventListener('mousedown',function(ev){ev.preventDefault()});
+ g.addEventListener('pointerdown',function(ev){ev.preventDefault();if(g.setPointerCapture)g.setPointerCapture(ev.pointerId);note();from=ev.clientX;was=column;g.classList.add('on')});
+ g.addEventListener('pointermove',function(ev){var x=ev.clientX;if(from!==null)soon(function(){if(from===null)return;widen((was+2*side*(x-from))*least/size*per);fit();back();say($('ln').textContent)})});
+ function done(){if(from===null)return;from=null;g.classList.remove('on');wide=Math.round(wide);fit();back();say('');settled()}
+ g.addEventListener('pointerup',done);g.addEventListener('pointercancel',done)}
 function note(){ // which line is being read: the one a third of the way down
  var y=W.innerHeight*.3,c=P.children,i,r;
  for(i=0;i<c.length;i++){r=c[i].getBoundingClientRect();if(r.bottom>y){held={e:c[i],i:i,k:(y-r.top)/((r.bottom-r.top)||1)};return}}}
@@ -1957,9 +1978,9 @@ function back(){ // and there it is again, however the text has moved
  if(e){r=e.getBoundingClientRect();W.scrollBy(0,r.top+held.k*(r.bottom-r.top)-W.innerHeight*.3)}}
 function resize(a,b){note();size=a;wide=b;fit();back()}
 function turned(){ // turned, folded, unfolded, split; or only the keyboard came up
- var w=R.clientWidth||W.innerWidth,key=w+' of '+(W.screen?W.screen.width:0),l=key===across?shrunk(w,least):shrunk(w,1);
+ var w=R.clientWidth||W.innerWidth,key=w+' of '+(W.screen?W.screen.width+'x'+W.screen.height:0),l=key===across?shrunk(w,least):shrunk(w,1);
  if(key===across&&l===least){flag('low',W.innerHeight*least<480);return}
- if(key!==across)W.setTimeout(function(){var n=shrunk(w,1);if(key===across&&n<1&&n!==least){least=n;fit();back()}},500); // the browser may settle late
+ if(key!==across)W.setTimeout(function(){var n=shrunk(w,1);if(key===across&&n<1&&n!==least){least=n;fit();back()}else turned()},500); // the browser may settle late
  across=key;least=l;fit();back()}
 function shrunk(w,l){ // a browser asking for the desktop site lays out 980 pixels and shrinks them to fit; zooming in is not that
  var v=W.visualViewport?W.visualViewport.scale:1;return w>900&&v<.95&&v<l-.01?v:l}
@@ -2080,7 +2101,7 @@ function update(d){
  if(ed&&!ed.talk&&D.activeElement!==ed.t)ed.t.focus();
  if(later&&!ed&&!talk){for(i=0;i<B.length-1&&B[i].hi<later.lo;)i++;x=B[i]&&E[B[i].k];if(x&&x.kind)start(B[i],Math.min(later.at,x.src.length))} // or with the next message
  if(ed&&ed.live&&d.live&&d.live!==ed.html){ed.html=d.live;ed.live.innerHTML=d.live}
- if(d.look&&$('look').textContent!==d.look){$('look').textContent=d.look;fit();if(D.fonts)D.fonts.ready.then(fit)}
+ if(d.look&&$('look').textContent!==d.look){$('look').textContent=d.look;fonts()}
  agents=d.agents||agents;D.title=d.title;
  $('w').textContent=d.words+' words'+(d.pdf?' · '+d.pdf:'');$('sv').textContent=d.dirty?'save':'saved';
  if(d.at!==was){was=d.at;if(!ed)follow()}}
@@ -2186,7 +2207,9 @@ function save(show){if(ed&&!talk)flush(ed);send({'do':'save',show:show},function
 function tap(i,f){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()});$(i).addEventListener('click',f)}
 tap('z',function(){sizing(true)});tap('lx',function(){sizing(false)});
 [0,1,2].forEach(function(i){tap('o'+i,function(){resize(PLAN[i][0],PLAN[i][1]);settled()})});
-['ls','lw'].forEach(function(i){$(i).addEventListener('input',function(){resize(+$('ls').value,+$('lw').value)});$(i).addEventListener('change',settled)});
+$('ls').addEventListener('input',function(){var v=+$('ls').value;soon(function(){resize(v,wide)})});
+$('lw').addEventListener('input',function(){var v=+$('lw').value;soon(function(){note();widen(v>=+$('lw').max?ALL:v);fit();back()})});
+$('ls').addEventListener('change',settled);$('lw').addEventListener('change',settled);grip('gl',-1);grip('gr',1);
 W.addEventListener('resize',turned);if(W.visualViewport)W.visualViewport.addEventListener('resize',turned);
 W.addEventListener('scroll',function(){W.clearTimeout(resting);resting=W.setTimeout(note,Math.max(120,quiet-new Date()))});
 tap('sv',function(){save(false)});tap('t',begin);
@@ -2199,7 +2222,7 @@ if(!(W.SpeechRecognition||W.webkitSpeechRecognition))$('m').style.display='none'
 D.addEventListener('visibilitychange',function(){if(D.hidden&&ed&&!talk)flush(ed)});
 W.onerror=function(m,f,l,c){send({'do':'oops',text:m+' at '+l+':'+c+' on '+facts()})};
 function facts(){return kind+' '+across+' wide, '+W.innerHeight+' high, scale '+least+' density '+W.devicePixelRatio+' speech '+!!(W.SpeechRecognition||W.webkitSpeechRecognition)+' '+W.navigator.userAgent}
-turned();if(D.fonts)D.fonts.ready.then(fit);
+turned();fonts();
 var S=new EventSource('events?'+me);
 S.onopen=function(){D.body.classList.remove('off')};
 S.onerror=function(){D.body.classList.add('off')};
@@ -2442,7 +2465,7 @@ class Page:
             + ":root{--paper:#%s;--ink:#%s;--hw:%s;--hs:%s;--ha:%s}" % (press.paper or "FFFFFF", ink["ink"], "bold" if head["bold"] else "normal",
                                                                        "italic" if head["italic"] else "normal", "center" if head["centre"] else "left")
 
-    SCREENS, screens = ("compact", "medium", "expanded"), {}
+    SCREENS, screens = ("compact", "sideways", "medium", "expanded"), {}
 
     @classmethod
     def size(cls):
@@ -2511,7 +2534,7 @@ class Page:
         if what == "size":
             try:
                 mine = dict(self.size(), **{self.SCREENS[self.SCREENS.index(m["kind"])]:
-                                            {"size": min(max(int(m["size"]), 14), 36), "wide": min(max(int(m["wide"]), 30), 80)}})
+                                            {"size": min(max(int(m["size"]), 14), 36), "wide": min(max(int(m["wide"]), 20), 400)}})
                 with open(os.path.join(STATE, "size.json"), "w") as f:
                     json.dump(mine, f)
             except (OSError, ValueError, KeyError, TypeError) as e:
@@ -2745,6 +2768,8 @@ class Editor:
         self.free, self.marking, self.saved_v, self.saved_t, self.polled = False, False, None, 0, 0
         self.builder, self.told = Builder(term.wake), None
         self.state, self.page = load_state(), None
+        if self.state["width"].get("asked") != cfg.width:  # the settings say something new
+            self.state["width"] = {"asked": cfg.width}
 
     # -- files
     def open(self, path, line=None):
@@ -2873,8 +2898,18 @@ class Editor:
         return "Brought back your unsaved text; ^Z returns to the saved file"
 
     # -- drawing
+    def shape(self):
+        return "wide" if self.term.size()[0] >= 110 else "tall"
+
     def text_width(self):
-        return min(self.cfg.width, self.term.size()[0] - 2)
+        return min(self.state["width"].get(self.shape(), self.cfg.width), self.term.size()[0] - 2)
+
+    def widen(self, d):
+        """By hand: a wide screen and a narrow one each remember their own."""
+        w = max(20, min(self.text_width() + d, self.term.size()[0] - 2))
+        if w != self.text_width():
+            self.state["width"][self.shape()] = w
+        self.msg = f"{w} characters wide" + (", all this screen holds" if w == self.term.size()[0] - 2 else "")
 
     def pdf_state(self):
         if not self.root:
@@ -2981,7 +3016,7 @@ class Editor:
             def draw():
                 nonlocal top
                 cols, height = self.term.size()
-                w, h = min(self.cfg.width, cols - 2), height - 1
+                w, h = self.text_width(), height - 1
                 pad = " " * ((cols - w) // 2)
                 top = max(min(top, at - 1), at - h + 2, 0)
                 out = []
@@ -3261,6 +3296,8 @@ class Editor:
         hidden = "Hidden notes are here; ^T shows them"
         if k == "text":
             b.insert(data, "type")
+        elif k in ("a-left", "a-right"):
+            self.widen(4 if k == "a-right" else -4)
         elif k == "paste":
             b.insert(data)
         elif k == "enter":
@@ -3381,9 +3418,11 @@ def load_state():
     try:
         with open(os.path.join(STATE, "state.json"), encoding="utf-8") as f:
             s = json.load(f)
-        return {"last": s.get("last"), "places": dict(s.get("places", {}))}
+        w = s.get("width")
+        return {"last": s.get("last"), "places": dict(s.get("places", {})),
+                "width": {k: x for k, x in w.items() if type(x) is int and x >= 20} if isinstance(w, dict) else {}}
     except (OSError, ValueError, AttributeError, TypeError):
-        return {"last": None, "places": {}}
+        return {"last": None, "places": {}, "width": {}}
 
 
 def save_state(s):
