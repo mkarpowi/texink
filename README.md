@@ -4,7 +4,15 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
 
 - **It reads as what LaTeX makes of it.** The preamble is a summary of the document, its packages and commands; formulas, tables, lists, captions and references read as text; a figure shows its file and caption. Move into a piece and it turns into its code; move out and it reads again. ^T switches the whole file to code and back. Comments, and any notes you name in the settings, are hidden and saved back exactly as they were.
 - **It makes the PDF for you.** ^S saves and runs `latexmk` in the background; ^E goes to the next error, ^P opens the PDF.
-- **You read and write on the page.** ^R, or `texink write`, opens the document in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. Tap a paragraph and write in it, in the same type; tap an equation or a figure and its code opens under the picture. The terminal follows, and either one can save and undo.
+- **You read and write on the page.** ^R, or `texink write`, opens the document in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. Tap a paragraph and write in it, in the same type; tap an equation or a figure and its code opens under the picture. The terminal follows, and either one can save and undo. **Aa** sets the size and the width of the text, with three places to start from:
+
+  | | size | characters in a line | for |
+  |---|---|---|---|
+  | Relaxed | 24 px | up to 50 | long reading, tired eyes |
+  | Balanced | 21 px | up to 55 | writing every day |
+  | Page | 17 px | up to 70 | judging the text as printed, seeing more at once |
+
+  On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). The sliders stop at 80 characters, the most that [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
 - **You can talk a passage through.** Mark some text on the page, press Talk, and say what you want, by typing or dictating. Claude or Codex answers through its own command-line program, and you see the text change, with every change marked, while you talk. Nothing enters your document until you press Keep.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 

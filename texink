@@ -31,6 +31,7 @@ On the page (^R)
   tap a piece to write in it; Enter starts a new paragraph, arrows go on, Esc closes
   mark some text and press Talk (or ^K): say what you want, by typing or dictating,
   and watch the text change as you talk; Keep it, or go Back to mine
+  Aa  size and width of the text: Relaxed, Balanced or Page, or your own
   ^S  save     ^I  \\emph{...}     ^Z  undo (when nothing is open)
 
 Settings: ~/.config/texink/config
@@ -1849,13 +1850,14 @@ class Leaf:
 
 PAGE = r"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,interactive-widget=resizes-content">
 <title>texink</title><style id=look>%(look)s</style><style>
-:root{--s:21px}
+:root{--s:21px;--w:23.2em;--l:1.5}
 html{background:var(--paper);color:var(--ink)}
-body{margin:0;font:var(--s)/1.46 page,Baskerville,"Libre Baskerville",Georgia,serif;font-variant-numeric:lining-nums proportional-nums;
+body{margin:0;font:var(--s)/var(--l) page,Baskerville,"Libre Baskerville",Georgia,serif;font-variant-numeric:lining-nums proportional-nums;
  font-kerning:normal;text-rendering:optimizeLegibility;-webkit-text-size-adjust:none;overflow-x:hidden}
-#p{max-width:28.6em;margin:0 auto;padding:3.2em 1.3em 60vh;cursor:text}
+#p{max-width:var(--w);margin:0 auto;padding:3.2em max(20px,.9em) 60vh;cursor:text}
 p,.p textarea,.view{margin:0;text-align:justify;hyphens:auto;hyphenate-limit-chars:7 3 3;overflow-wrap:break-word;text-indent:1.5em}
 p{text-wrap:pretty}p.n{text-indent:0}
+.slim p,.slim .p textarea,.slim .view,.slim figcaption{text-align:left;hyphens:manual}
 h1,h2,h3{font-weight:var(--hw);font-style:var(--hs);text-align:var(--ha);line-height:1.25;text-wrap:balance}
 h1{font-size:1.75em;margin:1.2em 0 1.6em}h2{font-size:1.18em;margin:2.1em 0 1em}h3{font-size:1em;margin:1.6em 0 .7em}
 .sc{font-variant-caps:small-caps;letter-spacing:.06em}
@@ -1884,20 +1886,54 @@ button{font:inherit;color:inherit;background:none;border:0;padding:.45em .7em;bo
 #r{font-style:italic;min-height:1.4em;max-height:7em;overflow:auto}
 #f{display:flex;align-items:flex-end;gap:.3em}#q{flex:1;padding:.5em .7em;border-radius:.6em;background:rgba(128,110,80,.13);max-height:6em;overflow:auto}
 #go,#ok{background:#b5482a;color:#fff}#m.on{background:#b5482a;color:#fff}
+#l{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:16px;line-height:1.4}
+#l>div{max-width:30em;margin:0 auto;padding:.7em 1.2em .9em}.sizing #l{display:block}.sizing #s{display:none}
+#lo{display:flex;gap:.5em}#lo button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:1px solid rgba(128,110,80,.35)}
+#lo b{font-weight:inherit;line-height:1.3}#lo .on{border-color:#b5482a;box-shadow:inset 0 0 0 1px #b5482a}
+#l label{display:flex;align-items:center;gap:.8em;margin-top:.5em}#l label span{width:3em}#l input{flex:1;height:2.4em;margin:0;accent-color:#b5482a}
+#lf{display:flex;align-items:center;font-style:italic}#ln{flex:1}
 .off #p{opacity:.55}.off:after{content:"texink is closed";position:fixed;left:1em;top:.6em;font-style:italic}
 </style><body><div id=p></div>
-<div id=s><span id=w></span><span id=n></span><button id=t>Talk</button><button id=sv></button><button id=zo>&minus;</button><button id=zi>+</button></div>
+<div id=s><span id=w></span><span id=n></span><button id=t>Talk</button><button id=sv></button><button id=z>Aa</button></div>
+<div id=l><div><div id=lo><button id=o0><b style="font-size:30px">Aa</b>Relaxed</button><button id=o1><b style="font-size:25px">Aa</b>Balanced</button><button id=o2><b style="font-size:20px">Aa</b>Page</button></div>
+<label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=30 max=80></label>
+<div id=lf><span id=ln></span><button id=lx>Done</button></div></div></div>
 <div id=k><div><div id=r></div><div id=f><button id=a></button><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=m>mic</button><button id=go>send</button></div>
-<button id=ok>Keep</button><button id=no>Back to mine</button></div></div><script>
+<button id=ok>Keep</button><button id=no>Back to mine</button></div></div><script>var INK=%(mine)s;</script><script>
 %(script)s
 </script></body></html>"""
 
 SCRIPT = r"""(function(){
 var D=document,W=window,R=D.documentElement,P=$('p'),me=(Math.random()+'').slice(2,10),
- E={},B=[],ed=null,count=0,Q=[],busy=false,was='',size,shift=false,agents=[],talk=null,picked=null,hear=null,fading=0,drawing=0;
+ E={},B=[],ed=null,count=0,Q=[],busy=false,was='',shift=false,agents=[],talk=null,picked=null,hear=null,fading=0,drawing=0;
 function $(i){return D.getElementById(i)}
 function keep(k,v){try{if(v===undefined)return W.localStorage.getItem(k);W.localStorage.setItem(k,v)}catch(e){}return null}
-function zoom(d){size=Math.max(12,Math.min(48,size+d));keep('inkSize',size);R.style.setProperty('--s',size+'px');if(ed)grow(ed.t)}
+
+// ---- size and width. Three places to start from:
+// Relaxed: reading was easiest from 24 px, 18 points, up (Rello and others 2016); Balanced: 55 characters in a line were
+// understood better than 100 and judged easiest (Dyson 2004); Page: 70, about what a printed book has.
+var PLAN=[[24,50],[21,55],[17,70]],mine=typeof INK==='undefined'?{}:INK,size=mine.size||21,wide=mine.wide||55,per=2.37;
+function fit(){ // per: how many characters of this font go into one em
+ var t='The boat was old and slow, and nobody on it said anything, because the lake was still and the light had begun to turn.',
+  e=D.createElement('span'),room,n,i;
+ e.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-size:100px';e.textContent=t;D.body.appendChild(e);
+ if(e.offsetWidth)per=t.length*100/e.offsetWidth;e.remove();
+ room=((R.clientWidth||W.innerWidth)-2*Math.max(20,.9*size))/size*per;n=Math.round(Math.min(wide,room));
+ R.style.setProperty('--s',size+'px');R.style.setProperty('--w',(wide/per).toFixed(2)+'em');
+ R.style.setProperty('--l',(1.5+Math.max(0,n-55)*.003).toFixed(3)); // the eye needs more room to come back from a longer line
+ D.body.classList[n<45?'add':'remove']('slim'); // stretched to both edges, short lines get holes
+ $('ls').value=size;$('lw').value=wide;
+ $('ln').textContent='About '+n+' characters in a line'+(n<wide?', all this screen holds':'');
+ for(i=0;i<3;i++)$('o'+i).classList[PLAN[i][0]===size&&PLAN[i][1]===wide?'add':'remove']('on');
+ if(ed)grow(ed.t)}
+function resize(a,b){ // the line being read stays where it is
+ var y=W.innerHeight*.3,c=P.children,i,r,e=null,k;
+ for(i=0;i<c.length&&!e;i++){r=c[i].getBoundingClientRect();if(r.bottom>y){e=c[i];k=(y-r.top)/((r.bottom-r.top)||1)}}
+ R.style.overflowAnchor='none';size=a;wide=b;fit();
+ if(e){r=e.getBoundingClientRect();W.scrollBy(0,r.top+k*(r.bottom-r.top)-y)}
+ W.setTimeout(function(){R.style.overflowAnchor=''},150)}
+function settled(){send({'do':'size',size:size,wide:wide})}
+function sizing(on){if(on)stop();D.body.classList[on?'add':'remove']('sizing')}
 function say(t){$('n').textContent=t||''}
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 
@@ -2010,7 +2046,7 @@ function update(d){
  for(k in E)if(d.order.indexOf(k)<0&&!(ed&&k==='@'+ed.n))delete E[k];
  if(ed&&!ed.talk&&D.activeElement!==ed.t)ed.t.focus();
  if(ed&&ed.live&&d.live&&d.live!==ed.html){ed.html=d.live;ed.live.innerHTML=d.live}
- if(d.look&&$('look').textContent!==d.look)$('look').textContent=d.look;
+ if(d.look&&$('look').textContent!==d.look){$('look').textContent=d.look;fit();if(D.fonts)D.fonts.ready.then(fit)}
  agents=d.agents||agents;D.title=d.title;
  $('w').textContent=d.words+' words'+(d.pdf?' · '+d.pdf:'');$('sv').textContent=d.dirty?'save':'saved';
  if(d.at!==was){was=d.at;if(!ed)follow()}}
@@ -2096,6 +2132,7 @@ function mark(){ // on a phone the mark goes away a moment before the tap arrive
 D.addEventListener('selectionchange',mark);
 P.addEventListener('click',function(ev){
  var i,b,r,s,at,c=W.getSelection&&W.getSelection();
+ if(D.body.classList.contains('sizing')){sizing(false);return}
  if(talk||(ed&&ed.e.contains(ev.target)))return;
  if((c&&!c.isCollapsed)||picked)return; // a tap beside a mark only lets it go
  i=home(ev.target);
@@ -2104,13 +2141,17 @@ P.addEventListener('click',function(ev){
  if(r&&s.e.contains(r.startContainer))at=s.kind==='p'?spot(text(s.e,r.startContainer,r.startOffset),s.e.textContent,s.src):0;
  start(b,at)});
 D.addEventListener('keydown',function(ev){
- var c=ev.ctrlKey||ev.metaKey,k=ev.key;if(!c)return;
+ var c=ev.ctrlKey||ev.metaKey,k=ev.key;if(k==='Escape')sizing(false);if(!c)return;
  if(k==='s'){ev.preventDefault();save(false)}else if(k==='p'){ev.preventDefault();save(true)}
  else if(k==='k'){ev.preventDefault();begin()}
  else if(!ed&&(k==='z'||k==='y')){ev.preventDefault();send({'do':k==='z'?'undo':'redo'})}});
 function save(show){if(ed&&!talk)flush(ed);send({'do':'save',show:show},function(r){say(r.ok?'':r.why)})}
 function tap(i,f){$(i).addEventListener('mousedown',function(ev){ev.preventDefault()});$(i).addEventListener('click',f)}
-tap('zo',function(){zoom(-1)});tap('zi',function(){zoom(1)});tap('sv',function(){save(false)});tap('t',begin);
+tap('z',function(){sizing(true)});tap('lx',function(){sizing(false)});
+[0,1,2].forEach(function(i){tap('o'+i,function(){resize(PLAN[i][0],PLAN[i][1]);settled()})});
+['ls','lw'].forEach(function(i){$(i).addEventListener('input',function(){resize(+$('ls').value,+$('lw').value)});$(i).addEventListener('change',settled)});
+W.addEventListener('resize',fit);
+tap('sv',function(){save(false)});tap('t',begin);
 tap('go',ask);tap('ok',function(){end(true)});tap('no',function(){end(false)});tap('m',function(){listen(!hear)});
 tap('a',function(){if(talk&&talk.open||agents.length<2)return;keep('inkAgent',agents[(agents.indexOf(agent())+1)%agents.length]);name();send({'do':'warm',agent:agent()})});
 $('q').addEventListener('input',function(){grow($('q'))});
@@ -2119,7 +2160,7 @@ $('q').addEventListener('keydown',function(ev){if(ev.isComposing)return;if(ev.ke
 if(!(W.SpeechRecognition||W.webkitSpeechRecognition))$('m').style.display='none';
 D.addEventListener('visibilitychange',function(){if(D.hidden&&ed&&!talk)flush(ed)});
 W.onerror=function(m,f,l,c){send({'do':'oops',text:m+' at '+l+':'+c+' in '+W.navigator.userAgent})};
-size=+keep('inkSize')||21;zoom(0);
+fit();if(D.fonts)D.fonts.ready.then(fit);
 var S=new EventSource('events?'+me);
 S.onopen=function(){D.body.classList.remove('off')};
 S.onerror=function(){D.body.classList.add('off')};
@@ -2362,6 +2403,16 @@ class Page:
             + ":root{--paper:#%s;--ink:#%s;--hw:%s;--hs:%s;--ha:%s}" % (press.paper or "FFFFFF", ink["ink"], "bold" if head["bold"] else "normal",
                                                                        "italic" if head["italic"] else "normal", "center" if head["centre"] else "left")
 
+    @staticmethod
+    def size():
+        """The size and width of the text, as the author left them."""
+        try:
+            with open(os.path.join(STATE, "size.json")) as f:
+                mine = json.load(f)
+            return {k: int(mine[k]) for k in ("size", "wide")}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
     # -- the server
     def reply(self, req, kind, body, keep=False):
         req.send_response(200 if kind else 404)
@@ -2375,7 +2426,7 @@ class Page:
         path, _, who = ("\0" if path is None else path).partition("?")
         if path == "":
             self.leaf()
-            return self.reply(req, "text/html; charset=utf-8", (PAGE % {"look": self.look(), "script": SCRIPT}).encode("utf-8", "replace"))
+            return self.reply(req, "text/html; charset=utf-8", (PAGE % {"look": self.look(), "script": SCRIPT, "mine": json.dumps(self.size())}).encode("utf-8", "replace"))
         if path == "events":
             return self.events(req, who)
         if re.fullmatch(r"font/[0-3]", path) and self.press:
@@ -2416,6 +2467,14 @@ class Page:
         what = m.get("do")
         if what in ("warm", "ask", "hush"):
             return self.converse(what, m)
+        if what == "size":
+            try:
+                mine = {"size": min(max(int(m["size"]), 14), 36), "wide": min(max(int(m["wide"]), 30), 80)}
+                with open(os.path.join(STATE, "size.json"), "w") as f:
+                    json.dump(mine, f)
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                return {"ok": False, "why": f"The size was not kept: {e}"}
+            return {"ok": True}
         if what == "oops":
             with open(os.path.join(STATE, "page-errors.txt"), "a", encoding="utf-8", errors="replace") as f:
                 f.write(time.strftime("%F %T ") + str(m.get("text"))[:500] + "\n")
