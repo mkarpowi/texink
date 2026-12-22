@@ -12,7 +12,7 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
   | Balanced | 21 px | up to 55 | writing every day |
   | Page | 17 px | up to 70 | judging the text as printed, seeing more at once |
 
-  On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). The sliders stop at 80 characters, the most that [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
+  On a screen, reading was easiest from 24 px (18 points) up in [Rello, Pielot and Marcos 2016](https://researchr.org/publication/RelloPM16); lines of 55 characters were understood better than lines of 100 and judged easiest to read, in the studies reviewed by [Dyson 2004](https://gwern.net/doc/design/typography/2004-dyson.pdf). Each kind of screen keeps its own choice, so a folded phone and its open screen can differ. The sliders stop at 80 characters, the most that [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation) advises. Below 45 characters the right edge is left uneven, because stretching short lines opens holes between the words.
 - **You can talk a passage through.** Mark some text on the page, press Talk, and say what you want, by typing or dictating. Claude or Codex answers through its own command-line program, and you see the text change, with every change marked, while you talk. Nothing enters your document until you press Keep.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 
@@ -34,6 +34,31 @@ It needs Python 3.9 or later and a TeX distribution with `latexmk`. The page als
 Settings are in `~/.config/texink/config`; `theme` can be `paper`, `night` or `terminal` (your terminal's own colours). The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time.
 
 Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. The microphone button uses the browser's own speech recognition, which may send the sound to the browser's maker; your keyboard's dictation works too.
+
+## Phones, foldables and tablets
+
+The page and the terminal fit themselves to the screen: a phone upright or on its side, a foldable closed or open, a tablet, or half of any of them in split view. Fold, unfold or turn the device while you write: the piece stays open and the line you are reading stays where it was. If the browser asks for desktop sites, the page corrects its size.
+
+To set up a new Android device, install [Termux](https://github.com/termux/termux-app), then in it:
+
+```
+pkg install proot-distro
+proot-distro install ubuntu
+proot-distro login ubuntu
+```
+
+and in Ubuntu:
+
+```
+apt update
+apt install git python3 latexmk poppler-utils texlive-latex-extra texlive-fonts-recommended texlive-science
+git clone https://github.com/mkarpowi/texink ~/texink
+mkdir -p ~/.local/bin && ln -s ~/texink/texink ~/.local/bin/texink
+```
+
+If `texink` is not found, log in again, or add `~/.local/bin` to your `PATH`. Add whatever fonts and packages your documents use. On Samsung devices, add Termux to Settings → Battery → Background usage limits → Never auto sleeping apps, so that texink is not stopped while the browser is in front.
+
+If something looks wrong on a screen, `~/.local/state/texink/screens.json` and `page-errors.txt` say what the browser reported. They stay on your device.
 
 ## Status
 

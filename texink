@@ -1637,9 +1637,25 @@ class Press:
             if kind in ("line", "wide"):
                 with open(os.path.join(self.dir, "was-" + self.name(kind, src)), "w") as f:
                     json.dump(r, f)
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(3) as pool:
-            list(pool.map(picture, enumerate(jobs)))
+        left, wrong = collections.deque(enumerate(jobs)), []
+
+        def draw():
+            while True:
+                try:
+                    job = left.popleft()
+                except IndexError:
+                    return
+                try:
+                    picture(job)
+                except Exception as e:
+                    wrong.append(e)
+        pool = [threading.Thread(target=draw, daemon=True) for _ in range(3)]  # daemons: leaving texink does not wait for them
+        for t in pool:
+            t.start()
+        for t in pool:
+            t.join()
+        if wrong:
+            raise wrong[0]
 
 
 class Leaf:
@@ -1849,12 +1865,12 @@ class Leaf:
 
 
 PAGE = r"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,interactive-widget=resizes-content">
-<title>texink</title><style id=look>%(look)s</style><style>
-:root{--s:21px;--w:23.2em;--l:1.5}
+<meta name=color-scheme content="only light"><title>texink</title><style id=look>%(look)s</style><style>
+:root{--s:21px;--w:23.2em;--l:1.5;--u:1}
 html{background:var(--paper);color:var(--ink)}
 body{margin:0;font:var(--s)/var(--l) page,Baskerville,"Libre Baskerville",Georgia,serif;font-variant-numeric:lining-nums proportional-nums;
  font-kerning:normal;text-rendering:optimizeLegibility;-webkit-text-size-adjust:none;overflow-x:hidden}
-#p{max-width:var(--w);margin:0 auto;padding:3.2em max(20px,.9em) 60vh;cursor:text}
+#p{max-width:var(--w);margin:0 auto;padding:3.2em max(calc(20px*var(--u)),.9em) 60vh;cursor:text}.low #p{padding-top:1em}
 p,.p textarea,.view{margin:0;text-align:justify;hyphens:auto;hyphenate-limit-chars:7 3 3;overflow-wrap:break-word;text-indent:1.5em}
 p{text-wrap:pretty}p.n{text-indent:0}
 .slim p,.slim .p textarea,.slim .view,.slim figcaption{text-align:left;hyphens:manual}
@@ -1877,25 +1893,27 @@ textarea{display:block;width:100%%;box-sizing:border-box;margin:0;padding:0;bord
 .live{margin-bottom:.6em}
 .talk textarea{display:none}.view{white-space:pre-wrap}.view b{font-weight:inherit;background:rgba(181,72,42,.13)}
 ins{text-decoration:none;background:rgba(96,140,70,.24);border-radius:.15em}del{opacity:.4;text-decoration-color:#b5482a}.view s{text-decoration:none;opacity:.38}
-#s{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.4em;padding:.25em .8em;font-size:15px;color:var(--ink);background:var(--paper)}
-#s>*{opacity:.6}#n{flex:1;font-style:italic}
-button{font:inherit;color:inherit;background:none;border:0;padding:.45em .7em;border-radius:.5em;cursor:pointer}button:disabled{opacity:.3}
+#s{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.4em;padding:0 .8em env(safe-area-inset-bottom,0px);font-size:calc(15px*var(--u));color:var(--ink);background:var(--paper)}
+#s>*{opacity:.6}#s span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#n{font-style:italic}#n:empty{display:none}
+button{font:inherit;color:inherit;background:none;border:0;min-width:calc(48px*var(--u));min-height:calc(48px*var(--u));padding:.3em .7em;border-radius:.5em;cursor:pointer}button:disabled{opacity:.3}
 #t{display:none;opacity:1;background:#b5482a;color:#fff;padding:.5em 1.3em}.marked #t,.writing:not(.talking) #t{display:block}
-#k{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:17px}
+#k{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:calc(17px*var(--u));padding-bottom:env(safe-area-inset-bottom,0px)}
 #k>div{max-width:34em;margin:0 auto;padding:.5em .8em}.talking #k{display:block}.talking #s{display:none}
 #r{font-style:italic;min-height:1.4em;max-height:7em;overflow:auto}
 #f{display:flex;align-items:flex-end;gap:.3em}#q{flex:1;padding:.5em .7em;border-radius:.6em;background:rgba(128,110,80,.13);max-height:6em;overflow:auto}
+.small #k>div,.low #k>div{display:flex;flex-wrap:wrap;align-items:center;gap:.3em}.small #f{display:contents}.small #r,.small #q{flex:1 0 100%%;box-sizing:border-box}
+.small #k button{font-size:.9em;padding:.3em .55em}.low #k>div{max-width:none;flex-wrap:nowrap}.low #r{flex:1 1 0;max-height:2.8em}.low #f{flex:1.5 1 0}.low #q{max-height:3em}
 #go,#ok{background:#b5482a;color:#fff}#m.on{background:#b5482a;color:#fff}
-#l{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:16px;line-height:1.4}
+#l{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:calc(16px*var(--u));line-height:1.4;padding-bottom:env(safe-area-inset-bottom,0px)}
 #l>div{max-width:30em;margin:0 auto;padding:.7em 1.2em .9em}.sizing #l{display:block}.sizing #s{display:none}
 #lo{display:flex;gap:.5em}#lo button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:1px solid rgba(128,110,80,.35)}
 #lo b{font-weight:inherit;line-height:1.3}#lo .on{border-color:#b5482a;box-shadow:inset 0 0 0 1px #b5482a}
-#l label{display:flex;align-items:center;gap:.8em;margin-top:.5em}#l label span{width:3em}#l input{flex:1;height:2.4em;margin:0;accent-color:#b5482a}
+#l label{display:flex;align-items:center;gap:.8em;margin-top:.2em}.low #l>div{max-width:52em;padding:.3em 1.2em;display:grid;grid-template-columns:1fr 1fr;column-gap:1.5em}.low #lo{grid-row:1/3}.low #lf{grid-column:1/3}#l label span{width:3em}#l input{flex:1;min-width:0;height:calc(44px*var(--u));margin:0;accent-color:#b5482a}
 #lf{display:flex;align-items:center;font-style:italic}#ln{flex:1}
 .off #p{opacity:.55}.off:after{content:"texink is closed";position:fixed;left:1em;top:.6em;font-style:italic}
 </style><body><div id=p></div>
 <div id=s><span id=w></span><span id=n></span><button id=t>Talk</button><button id=sv></button><button id=z>Aa</button></div>
-<div id=l><div><div id=lo><button id=o0><b style="font-size:30px">Aa</b>Relaxed</button><button id=o1><b style="font-size:25px">Aa</b>Balanced</button><button id=o2><b style="font-size:20px">Aa</b>Page</button></div>
+<div id=l><div><div id=lo><button id=o0><b style="font-size:1.875em">Aa</b>Relaxed</button><button id=o1><b style="font-size:1.5625em">Aa</b>Balanced</button><button id=o2><b style="font-size:1.25em">Aa</b>Page</button></div>
 <label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=30 max=80></label>
 <div id=lf><span id=ln></span><button id=lx>Done</button></div></div></div>
 <div id=k><div><div id=r></div><div id=f><button id=a></button><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=m>mic</button><button id=go>send</button></div>
@@ -1905,34 +1923,47 @@ button{font:inherit;color:inherit;background:none;border:0;padding:.45em .7em;bo
 
 SCRIPT = r"""(function(){
 var D=document,W=window,R=D.documentElement,P=$('p'),me=(Math.random()+'').slice(2,10),
- E={},B=[],ed=null,count=0,Q=[],busy=false,was='',shift=false,agents=[],talk=null,picked=null,hear=null,fading=0,drawing=0;
+ E={},B=[],ed=null,count=0,Q=[],busy=false,was='',shift=false,agents=[],talk=null,picked=null,hear=null,fading=0,drawing=0,later=null;
 function $(i){return D.getElementById(i)}
 function keep(k,v){try{if(v===undefined)return W.localStorage.getItem(k);W.localStorage.setItem(k,v)}catch(e){}return null}
 
 // ---- size and width. Three places to start from:
 // Relaxed: reading was easiest from 24 px, 18 points, up (Rello and others 2016); Balanced: 55 characters in a line were
 // understood better than 100 and judged easiest (Dyson 2004); Page: 70, about what a printed book has.
-var PLAN=[[24,50],[21,55],[17,70]],mine=typeof INK==='undefined'?{}:INK,size=mine.size||21,wide=mine.wide||55,per=2.37;
+// Each kind of screen keeps its own choice: a phone or a folded cover, an open Fold, a tablet (Android's own classes).
+var PLAN=[[24,50],[21,55],[17,70]],mine=typeof INK==='undefined'?{}:INK,size=21,wide=55,per=2.37,kind='',across='',least=1,held=null,quiet=0,resting=0;
+function flag(c,on){D.body.classList[on?'add':'remove'](c)}
 function fit(){ // per: how many characters of this font go into one em
  var t='The boat was old and slow, and nobody on it said anything, because the lake was still and the light had begun to turn.',
-  e=D.createElement('span'),room,n,i;
+  e=D.createElement('span'),w=(R.clientWidth||W.innerWidth)*least,k=w<600?'compact':w<840?'medium':'expanded',n,i;
+ if(k!==kind){kind=k;size=(mine[k]||{}).size||21;wide=(mine[k]||{}).wide||55}
  e.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-size:100px';e.textContent=t;D.body.appendChild(e);
  if(e.offsetWidth)per=t.length*100/e.offsetWidth;e.remove();
- room=((R.clientWidth||W.innerWidth)-2*Math.max(20,.9*size))/size*per;n=Math.round(Math.min(wide,room));
- R.style.setProperty('--s',size+'px');R.style.setProperty('--w',(wide/per).toFixed(2)+'em');
+ n=Math.round(Math.min(wide,(w-2*Math.max(20,.9*size))/size*per));
+ R.style.setProperty('--u',(1/least).toFixed(3));R.style.setProperty('--s',+(size/least).toFixed(1)+'px');R.style.setProperty('--w',(wide/per).toFixed(2)+'em');
  R.style.setProperty('--l',(1.5+Math.max(0,n-55)*.003).toFixed(3)); // the eye needs more room to come back from a longer line
- D.body.classList[n<45?'add':'remove']('slim'); // stretched to both edges, short lines get holes
+ flag('slim',n<45); // stretched to both edges, short lines get holes
+ flag('small',w<600);flag('low',W.innerHeight*least<480);
  $('ls').value=size;$('lw').value=wide;
  $('ln').textContent='About '+n+' characters in a line'+(n<wide?', all this screen holds':'');
  for(i=0;i<3;i++)$('o'+i).classList[PLAN[i][0]===size&&PLAN[i][1]===wide?'add':'remove']('on');
  if(ed)grow(ed.t)}
-function resize(a,b){ // the line being read stays where it is
- var y=W.innerHeight*.3,c=P.children,i,r,e=null,k;
- for(i=0;i<c.length&&!e;i++){r=c[i].getBoundingClientRect();if(r.bottom>y){e=c[i];k=(y-r.top)/((r.bottom-r.top)||1)}}
- R.style.overflowAnchor='none';size=a;wide=b;fit();
- if(e){r=e.getBoundingClientRect();W.scrollBy(0,r.top+k*(r.bottom-r.top)-y)}
- W.setTimeout(function(){R.style.overflowAnchor=''},150)}
-function settled(){send({'do':'size',size:size,wide:wide})}
+function note(){ // which line is being read: the one a third of the way down
+ var y=W.innerHeight*.3,c=P.children,i,r;
+ for(i=0;i<c.length;i++){r=c[i].getBoundingClientRect();if(r.bottom>y){held={e:c[i],i:i,k:(y-r.top)/((r.bottom-r.top)||1)};return}}}
+function back(){ // and there it is again, however the text has moved
+ var e=held&&(held.e.parentNode===P?held.e:P.children[held.i]),r;
+ W.clearTimeout(resting);quiet=+new Date()+400;R.style.overflowAnchor='none';W.setTimeout(function(){R.style.overflowAnchor=''},150);
+ if(e){r=e.getBoundingClientRect();W.scrollBy(0,r.top+held.k*(r.bottom-r.top)-W.innerHeight*.3)}}
+function resize(a,b){note();size=a;wide=b;fit();back()}
+function turned(){ // turned, folded, unfolded, split; or only the keyboard came up
+ var w=R.clientWidth||W.innerWidth,key=w+' of '+(W.screen?W.screen.width:0),l=key===across?shrunk(w,least):shrunk(w,1);
+ if(key===across&&l===least){flag('low',W.innerHeight*least<480);return}
+ if(key!==across)W.setTimeout(function(){var n=shrunk(w,1);if(key===across&&n<1&&n!==least){least=n;fit();back()}},500); // the browser may settle late
+ across=key;least=l;fit();back()}
+function shrunk(w,l){ // a browser asking for the desktop site lays out 980 pixels and shrinks them to fit; zooming in is not that
+ var v=W.visualViewport?W.visualViewport.scale:1;return w>900&&v<.95&&v<l-.01?v:l}
+function settled(){mine[kind]={size:size,wide:wide};send({'do':'size',kind:kind,size:size,wide:wide})}
 function sizing(on){if(on)stop();D.body.classList[on?'add':'remove']('sizing')}
 function say(t){$('n').textContent=t||''}
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
@@ -1960,26 +1991,28 @@ function flush(g){
   function(r,m){if(r.ok){g.old=m.text;say('');if(g.t.value!==g.old)flush(g)}else{g.bad=true;say(r.why)}})}
 function piece(kind,src,lo,k){
  var g={n:me+(++count),e:D.createElement('div'),t:D.createElement('textarea'),kind:kind,old:src,lo:lo,k:k},t=g.t;
- g.e.className='ed '+kind;
+ g.e.className='ed '+kind;g.e.piece=g;
  if(kind==='m'){g.live=D.createElement('div');g.live.className='live';g.e.appendChild(g.live)}
  t.value=src;t.setAttribute('rows','1');t.spellcheck=kind!=='m';if(kind==='m'){t.setAttribute('autocapitalize','off');t.setAttribute('autocorrect','off')}
  t.addEventListener('input',function(){grow(t);W.clearTimeout(g.timer);g.timer=W.setTimeout(function(){flush(g)},70)});
  t.addEventListener('keydown',function(ev){keys(g,ev)});
- t.addEventListener('beforeinput',function(ev){
+ t.addEventListener('beforeinput',function(ev){ // a phone's keyboard may tell its keys only here
+  if(ev.inputType==='deleteContentBackward'&&ed===g&&!t.selectionStart&&!t.selectionEnd&&join(g))ev.preventDefault();
   if((ev.inputType==='insertLineBreak'||ev.inputType==='insertParagraph')&&g.kind==='p'&&!shift){ev.preventDefault();split(g)}});
  g.e.appendChild(t);E['@'+g.n]={e:g.e};return g}
 function focus(g,at){ed=g;grow(g.t);g.t.focus();g.t.setSelectionRange(at,at);D.body.classList.add('writing')}
 function stop(){
- if(!ed)return;var g=ed;ed=null;D.body.classList.remove('writing');flush(g);
+ if(!ed)return;var g=ed;ed=null;g.t.readOnly=true;D.body.classList.remove('writing');flush(g);
  send(function(){return{'do':'close',n:g.n}})}
 function start(b,at){
- var s=E[b.k],g;if(!s||!s.kind)return null;
- stop();g=piece(s.kind,s.src,b.lo,b.k);
+ var s=E[b.k],g;if(!s)return null;
+ stop();if(!s.kind||s.e.parentNode!==P){later={lo:b.lo,at:at};return null}
+ later=null;g=piece(s.kind,s.src,b.lo,b.k);
  s.e.parentNode.replaceChild(g.e,s.e);if(g.live)g.live.appendChild(s.e);
  focus(g,at);
  send({'do':'open',n:g.n,lo:b.lo,old:s.src,kind:s.kind,at:at},function(r){if(!r.ok){g.bad=true;say(r.why)}});return g}
 function place(g){for(var i=0;i<B.length;i++)if(B[i].k==='@'+g.n||B[i].k===g.k)return i;return -1}
-function go(g,d){var i=place(g),b=B[i+d];if(i<0||!b||!E[b.k]||!E[b.k].kind)return;start(b,d<0?E[b.k].src.length:0)}
+function go(g,d){var i=place(g),b=B[i+d];if(i<0||!b||!E[b.k])return;start(b,d<0?(E[b.k].src||'').length||1e9:0)}
 function split(g){
  var v=g.t.value,a=v.slice(0,g.t.selectionStart).replace(/\s+$/,''),z=v.slice(g.t.selectionEnd).replace(/^\s+/,''),h;
  if(!a||g.bad)return;
@@ -2045,6 +2078,7 @@ function update(d){
  for(i=0;i<keepit.length;i++){e=keepit[i];if(e===at)at=at.nextElementSibling;else P.insertBefore(e,at)}
  for(k in E)if(d.order.indexOf(k)<0&&!(ed&&k==='@'+ed.n))delete E[k];
  if(ed&&!ed.talk&&D.activeElement!==ed.t)ed.t.focus();
+ if(later&&!ed&&!talk){for(i=0;i<B.length-1&&B[i].hi<later.lo;)i++;x=B[i]&&E[B[i].k];if(x&&x.kind)start(B[i],Math.min(later.at,x.src.length))} // or with the next message
  if(ed&&ed.live&&d.live&&d.live!==ed.html){ed.html=d.live;ed.live.innerHTML=d.live}
  if(d.look&&$('look').textContent!==d.look){$('look').textContent=d.look;fit();if(D.fonts)D.fonts.ready.then(fit)}
  agents=d.agents||agents;D.title=d.title;
@@ -2086,7 +2120,7 @@ function chosen(){ // the passage that is marked: in the open piece, or on the p
 function begin(){
  var c=chosen()||picked,g,b,i,x;if(!c||talk)return;
  if(c.g){g=c.g;if(g.bad)return;flush(g)}
- else{b=B[c.i];if(!b||!E[b.k])return;stop();g=piece('p',c.src,b.lo,b.k);
+ else{b=B[c.i];if(!b||!E[b.k]||E[b.k].e.parentNode!==P)return;stop();g=piece('p',c.src,b.lo,b.k);
   x=E[b.k].e;x.parentNode.replaceChild(g.e,x);for(i=c.i+1;i<=c.j;i++)E[B[i].k].e.remove();
   send({'do':'open',n:g.n,lo:b.lo,old:c.src,kind:'p',at:c.a},function(r){if(!r.ok){g.bad=true;say(r.why)}})}
  x=whole(c.src,c.a,c.z);ed=g;talk=g;g.talk=true;g.pre=c.src.slice(0,x[0]);g.was=g.now=c.src.slice(x[0],x[1]);g.post=c.src.slice(x[1]);
@@ -2136,8 +2170,11 @@ P.addEventListener('click',function(ev){
  if(talk||(ed&&ed.e.contains(ev.target)))return;
  if((c&&!c.isCollapsed)||picked)return; // a tap beside a mark only lets it go
  i=home(ev.target);
+ for(b=ev.target;b&&b.parentNode!==P;)b=b.parentNode;
+ if(b&&b.piece){stop();later={lo:b.piece.lo,at:b.piece.t.selectionStart||0};return}
  if(i<0){b=B[B.length-1];if(ev.target===P&&b&&E[b.k].kind==='p'&&ev.clientY>E[b.k].e.getBoundingClientRect().bottom)start(b,E[b.k].src.length);else stop();return}
  b=B[i];s=E[b.k];at=0;r=D.caretRangeFromPoint&&D.caretRangeFromPoint(ev.clientX,ev.clientY);
+ if(!r&&D.caretPositionFromPoint&&(c=D.caretPositionFromPoint(ev.clientX,ev.clientY)))r={startContainer:c.offsetNode,startOffset:c.offset};
  if(r&&s.e.contains(r.startContainer))at=s.kind==='p'?spot(text(s.e,r.startContainer,r.startOffset),s.e.textContent,s.src):0;
  start(b,at)});
 D.addEventListener('keydown',function(ev){
@@ -2150,7 +2187,8 @@ function tap(i,f){$(i).addEventListener('mousedown',function(ev){ev.preventDefau
 tap('z',function(){sizing(true)});tap('lx',function(){sizing(false)});
 [0,1,2].forEach(function(i){tap('o'+i,function(){resize(PLAN[i][0],PLAN[i][1]);settled()})});
 ['ls','lw'].forEach(function(i){$(i).addEventListener('input',function(){resize(+$('ls').value,+$('lw').value)});$(i).addEventListener('change',settled)});
-W.addEventListener('resize',fit);
+W.addEventListener('resize',turned);if(W.visualViewport)W.visualViewport.addEventListener('resize',turned);
+W.addEventListener('scroll',function(){W.clearTimeout(resting);resting=W.setTimeout(note,Math.max(120,quiet-new Date()))});
 tap('sv',function(){save(false)});tap('t',begin);
 tap('go',ask);tap('ok',function(){end(true)});tap('no',function(){end(false)});tap('m',function(){listen(!hear)});
 tap('a',function(){if(talk&&talk.open||agents.length<2)return;keep('inkAgent',agents[(agents.indexOf(agent())+1)%agents.length]);name();send({'do':'warm',agent:agent()})});
@@ -2159,12 +2197,13 @@ $('q').addEventListener('keydown',function(ev){if(ev.isComposing)return;if(ev.ke
  if((ev.ctrlKey||ev.metaKey)||!$('q').value)end(true);else ask()}else if(ev.key==='Escape')end(false)});
 if(!(W.SpeechRecognition||W.webkitSpeechRecognition))$('m').style.display='none';
 D.addEventListener('visibilitychange',function(){if(D.hidden&&ed&&!talk)flush(ed)});
-W.onerror=function(m,f,l,c){send({'do':'oops',text:m+' at '+l+':'+c+' in '+W.navigator.userAgent})};
-fit();if(D.fonts)D.fonts.ready.then(fit);
+W.onerror=function(m,f,l,c){send({'do':'oops',text:m+' at '+l+':'+c+' on '+facts()})};
+function facts(){return kind+' '+across+' wide, '+W.innerHeight+' high, scale '+least+' density '+W.devicePixelRatio+' speech '+!!(W.SpeechRecognition||W.webkitSpeechRecognition)+' '+W.navigator.userAgent}
+turned();if(D.fonts)D.fonts.ready.then(fit);
 var S=new EventSource('events?'+me);
 S.onopen=function(){D.body.classList.remove('off')};
 S.onerror=function(){D.body.classList.add('off')};
-S.onmessage=function(m){var d=JSON.parse(m.data);if(d.order)update(d);if(d.talk)answer(d.talk)};
+S.onmessage=function(m){var d=JSON.parse(m.data);if(d.order){update(d);if(!held){note();send({'do':'screen',kind:kind,text:facts()})}}if(d.talk)answer(d.talk)};
 })();"""
 
 TALK = """You help an author revise a passage of their LaTeX document while they talk to you. That passage is the only text you can change.
@@ -2403,13 +2442,15 @@ class Page:
             + ":root{--paper:#%s;--ink:#%s;--hw:%s;--hs:%s;--ha:%s}" % (press.paper or "FFFFFF", ink["ink"], "bold" if head["bold"] else "normal",
                                                                        "italic" if head["italic"] else "normal", "center" if head["centre"] else "left")
 
-    @staticmethod
-    def size():
-        """The size and width of the text, as the author left them."""
+    SCREENS, screens = ("compact", "medium", "expanded"), {}
+
+    @classmethod
+    def size(cls):
+        """The size and width of the text on each kind of screen, as the author left them."""
         try:
             with open(os.path.join(STATE, "size.json")) as f:
                 mine = json.load(f)
-            return {k: int(mine[k]) for k in ("size", "wide")}
+            return {k: {x: int(mine[k][x]) for x in ("size", "wide")} for k in cls.SCREENS if k in mine}
         except (OSError, ValueError, KeyError, TypeError):
             return {}
 
@@ -2469,11 +2510,17 @@ class Page:
             return self.converse(what, m)
         if what == "size":
             try:
-                mine = {"size": min(max(int(m["size"]), 14), 36), "wide": min(max(int(m["wide"]), 30), 80)}
+                mine = dict(self.size(), **{self.SCREENS[self.SCREENS.index(m["kind"])]:
+                                            {"size": min(max(int(m["size"]), 14), 36), "wide": min(max(int(m["wide"]), 30), 80)}})
                 with open(os.path.join(STATE, "size.json"), "w") as f:
                     json.dump(mine, f)
             except (OSError, ValueError, KeyError, TypeError) as e:
                 return {"ok": False, "why": f"The size was not kept: {e}"}
+            return {"ok": True}
+        if what == "screen":  # kept here only, to tell what a screen is like when something looks wrong on it
+            self.screens[str(m.get("kind"))[:20]] = str(m.get("text"))[:400]
+            with open(os.path.join(STATE, "screens.json"), "w") as f:
+                json.dump(self.screens, f, indent=1)
             return {"ok": True}
         if what == "oops":
             with open(os.path.join(STATE, "page-errors.txt"), "a", encoding="utf-8", errors="replace") as f:
