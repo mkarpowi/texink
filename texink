@@ -47,7 +47,7 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "texink", "config")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "texink")
 TERMUX = "/data/data/com.termux/files/usr"
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 DEFAULTS = """\
 [texink]
@@ -1908,7 +1908,7 @@ def tongue(head):
     return TONGUES.get(names[-1], "en") if names else "en"
 
 
-PAGE = r"""<!doctype html><html lang=%(lang)s><meta charset=utf-8><link rel=icon href="data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%%3E%%3Cstyle%%3Epath{fill:%%232342a0}@media(prefers-color-scheme:dark){path{fill:%%2393abf5}}%%3C/style%%3E%%3Cpath fill-rule='evenodd' d='M256 16C298.7 110.2 414 191.8 414 330C414 417.3 343.3 488 256 488C168.7 488 98 417.3 98 330C98 191.8 213.3 110.2 256 16ZM183.0 216L267.0 428H329.0L245.0 216Z'/%%3E%%3C/svg%%3E"><meta name=viewport content="width=device-width,interactive-widget=resizes-content">
+PAGE = r"""<!doctype html><html lang=%(lang)s><meta charset=utf-8><link rel=icon href="data:image/svg+xml,%%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 72'%%3E%%3Cpath fill='%%2316161a' d='M17 0H55A17 17 0 0 1 72 17V55A17 17 0 0 1 55 72H17A17 17 0 0 1 0 55V17A17 17 0 0 1 17 0Z'/%%3E%%3Cg transform='translate(-26.6 -24.3) scale(1.16)' fill='none' stroke-width='6.4'%%3E%%3Cpath stroke-linecap='round' stroke='%%23f8f4ea' d='M38 36L56 68'/%%3E%%3Cpath stroke-linecap='round' stroke='%%23ff6a45' d='M70 35V69'/%%3E%%3C/g%%3E%%3C/svg%%3E"><meta name=viewport content="width=device-width,interactive-widget=resizes-content">
 <meta name=color-scheme content="only light"><title>texink</title><style id=look>%(look)s</style><style>
 :root{--s:21px;--w:23.2em;--l:1.5;--u:1}
 html{background:var(--paper);color:var(--ink)}
