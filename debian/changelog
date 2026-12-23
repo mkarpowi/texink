@@ -1,3 +1,16 @@
+texink (0.10.0) noble; urgency=medium
+
+  * Settings, with ^L or a tap on the last line, on the page, or as
+    "texink settings": no file to edit any more.
+  * Choose the model to talk with, from the list that Claude Code and Codex
+    give for the account, and quick or careful answers.
+  * Each document has one conversation, which goes on another day.
+  * Claude no longer opens files that a text names with an @, Codex starts
+    without tools and without the MCP servers of its settings, and a question
+    that begins with a slash is asked, not run as a command.
+
+ -- Michał Karpowicz <21291408+mkarpowi@users.noreply.github.com>  Wed, 23 Dec 2026 21:52:52 +0100
+
 texink (0.9.3) noble; urgency=medium
 
   * A new logo: the backslash that starts a LaTeX command, and a cursor.

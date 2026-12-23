@@ -36,6 +36,9 @@ Make the PDF and open it in the PDF viewer.
 .TP
 .BI new " TITLE"
 Start a new paper in the library folder.
+.TP
+.B settings
+Choose the model to talk with, how it answers, colours, the library folder and the notes to hide.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -55,6 +58,8 @@ opens the page,
 goes to the next LaTeX error,
 .B Ctrl+T
 shows or hides the LaTeX,
+.B Ctrl+L
+opens the settings,
 .B Ctrl+G
 shows all keys, and
 .B Ctrl+Q
@@ -72,6 +77,7 @@ installed and signed in.
 When you ask for something, your words, the marked passage, the title and a little of the text around it are sent to that company.
 Listening uses the browser's speech recognition, which may send the sound to the browser's maker.
 Nothing else is sent.
+Each document has one conversation, which Claude Code or Codex keeps in its own folder on this computer; the settings can start a new one.
 .SH ENVIRONMENT
 .TP
 .BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
@@ -82,10 +88,10 @@ and
 .SH FILES
 .TP
 .I ~/.config/texink/config
-Settings, each explained in the file.
+What Ctrl+L has set.
 .TP
 .I ~/.local/state/texink
-Unsaved text, what LaTeX said, and the page's pictures.
+Unsaved text, what LaTeX said, the page's pictures, and which conversation belongs to which document.
 .SH SEE ALSO
 .BR latexmk (1),
 .BR pdflatex (1),

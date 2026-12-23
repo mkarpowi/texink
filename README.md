@@ -4,7 +4,7 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
 
 - **It reads as what LaTeX makes of it.** The preamble is a summary of the document, its packages and commands; formulas, tables, lists, captions and references read as text; a figure shows its file and caption. Move into a piece and it turns into its code; move out and it reads again. ^T switches the whole file to code and back. Comments, and any notes you name in the settings, are hidden and saved back exactly as they were.
 - **It makes the PDF for you.** ^S saves and runs `latexmk` in the background; ^E goes to the next error, ^P opens the PDF.
-- **You read and write on the page.** ^R, or `texink write`, opens the document in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. Tap a paragraph and write in it, in the same type; tap an equation or a figure and its code opens under the picture. The terminal follows, and either one can save and undo. **Aa** sets the size and the width of the text, with three places to start from:
+- **You read and write on the page.** ^R, or `texink write`, opens the document in the browser: the text in the PDF's own fonts, with equations, tables and figures typeset by LaTeX with your document's own preamble. Tap a paragraph and write in it, in the same type; tap an equation or a figure and its code opens under the picture. The terminal follows, and either one can save and undo. **Settings** sets the size and the width of the text, with three places to start from:
 
   | | in the hand | a tablet on its side, as a laptop | for |
   |---|---|---|---|
@@ -18,6 +18,8 @@ A quiet LaTeX editor for the terminal, made for writing on an Android phone or t
   Or have the conversation aloud: tap **voice** and speak. The text changes, the answer is read to you, and it listens again. Say "keep it", "go back", "read it to me" or "stop", in English or Polish; tap the button while it speaks to take your turn, and the button beside it to change the language it listens for, if your browser is set to more than one.
 
   The microphone button, or Ctrl+M, turns the microphone off and on. Off means off at once: nothing more is heard, what was heard so far is not sent, and it stays off, also the next time you talk, until you turn it on. The conversation goes on meanwhile: type, and the answer is still read to you.
+- **It remembers what you said.** Each document has one conversation, which goes on when you mark another passage or come back another day. Start a new one in Settings when you like.
+- **Settings are a tap away.** ^L in the terminal, or **Settings** on the page: the model to talk with, from the list that Claude Code and Codex give for your account; quick or careful answers; colours, library folder, hidden notes. There is no file to edit.
 - **It keeps your work.** Unsaved text is copied every few seconds, because Android may stop Termux at any moment.
 
 ```
@@ -26,6 +28,7 @@ texink FILE.tex     open a file (or a folder)
 texink write [FILE] open it, and the page to write on, at once
 texink pdf [FILE]   make the PDF, and say plainly what went wrong if it fails
 texink new "Title"  start a new paper in the library folder
+texink settings     choose the model to talk with, colours, folders
 texink --help       every command and key
 ```
 
@@ -46,9 +49,9 @@ Anywhere else, copy `texink` to a folder on your `PATH`, such as `~/.local/bin`,
 
 It needs Python 3.9 or later and a TeX distribution with `latexmk`. The page also needs poppler-utils (`pdffonts`, `pdftocairo`, `pdftoppm`, `pdftotext`), and uses the document's fonts if they are OpenType files that `kpsewhich` can find. The PDF and the browser are opened by `termux-open` and `termux-open-url` on Android and by `xdg-open` on a Linux desktop; without them, for example over ssh, texink shows the file or the address instead.
 
-Settings are in `~/.config/texink/config`; `theme` can be `paper`, `night` or `terminal` (your terminal's own colours). The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time, and on Linux only to the user who runs texink.
+Settings (^L) are kept in `~/.config/texink/config`. The page's pictures are kept in `~/.local/state/texink/page`, which can be deleted at any time. The page is served on 127.0.0.1 only, at an address that changes each time, and on Linux only to the user who runs texink.
 
-Talk needs `claude` (Claude Code) or `codex` installed and signed in; `agent` in the settings says which comes first. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agent is started without tools (Claude) or in a read-only sandbox (Codex), and only the marked passage can change. Voice uses the browser's own speech recognition and voices, which may send the sound and the words read out to the browser's maker. Chrome has both; Firefox has no speech recognition, so the button is not shown there. The microphone is off when you turn it off, while texink speaks, after three silences, and when you leave the page. Your keyboard's dictation works too.
+Talk needs `claude` (Claude Code) or `codex` installed and signed in; choose the program and the model in Settings. When you ask for something, texink sends that company your words, the passage, the document's title and a little of the text on either side. It sends nothing otherwise. The agents are started without tools, and only the marked passage can change. Voice uses the browser's own speech recognition and voices, which may send the sound and the words read out to the browser's maker. Chrome has both; Firefox has no speech recognition, so the button is not shown there. The microphone is off when you turn it off, while texink speaks, after three silences, and when you leave the page. Your keyboard's dictation works too. Claude Code and Codex keep the conversations in their own folders on this device, as they do with every other; texink notes only which one belongs to which document.
 
 ## Phones, foldables and tablets
 
