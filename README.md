@@ -1,4 +1,4 @@
-# texink
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="logo/texink-dark.svg"><img src="logo/texink.svg" alt="texink" width="300"></picture></h1>
 
 A quiet LaTeX editor for the terminal, made for writing on an Android phone or tablet in Termux, and packaged for Ubuntu. It is one Python file, using only the standard library, and it works offline and without X11.
 
