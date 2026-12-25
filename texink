@@ -48,7 +48,7 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "texink", "config")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "texink")
 TERMUX = "/data/data/com.termux/files/usr"
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 DEFAULTS = """\
 # All of this can be changed inside texink: press ^L.
@@ -2026,7 +2026,7 @@ button{font:inherit;color:inherit;background:none;border:0;min-width:calc(48px*v
 .small #k button{font-size:.9em;padding:.3em .55em}.low #k>div{max-width:none;flex-wrap:nowrap}.low #r{flex:1 1 0;max-height:2.8em}.low #f{flex:1.5 1 0}.low #q{max-height:3em}
 #go,#ok{background:#b5482a;color:#fff}#m{min-width:5.4em}#u{background:#b5482a;color:#fff}#u.off{background:none;color:inherit;box-shadow:inset 0 0 0 1px rgba(128,110,80,.5)}#u svg{display:block;margin:auto;width:1.45em;height:1.45em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#u .x{display:none}#u.off .x{display:inline}#m.on{background:#b5482a;color:#fff}
 #l{display:none;position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid rgba(128,110,80,.35);font-size:calc(16px*var(--u));line-height:1.4;padding-bottom:env(safe-area-inset-bottom,0px)}
-#l>div{max-width:30em;margin:0 auto;padding:.7em 1.2em .9em}.sizing #l{display:block}.sizing #s{display:none}
+#l{max-height:88%%;overflow-y:auto}#l>div{max-width:30em;margin:0 auto;padding:.7em 1.2em .9em}.sizing #l{display:block}.sizing #s{display:none}
 #lo{display:flex;gap:.5em}#lo button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border:1px solid rgba(128,110,80,.35)}
 #lo b{font-weight:inherit;line-height:1.3}#lo .on{border-color:#b5482a;box-shadow:inset 0 0 0 1px #b5482a}
 #l label{display:flex;align-items:center;gap:.8em;margin-top:.2em}.low #l>div{max-width:52em;padding:.3em 1.2em;display:grid;grid-template-columns:1fr 1fr;column-gap:1.5em}.low #lo{grid-row:1/3}.low #lf{grid-column:1/3}#l label span{width:4.6em}#l input{flex:1;min-width:0;height:calc(44px*var(--u));margin:0;accent-color:#b5482a}
@@ -2043,6 +2043,7 @@ select{font:inherit;color:inherit;background:rgba(128,110,80,.13);border:0;borde
 <label><span>Size</span><input type=range id=ls min=14 max=36></label><label><span>Width</span><input type=range id=lw min=20 max=80></label>
 <div id=lf><span id=ln></span></div>
 <label><span>Talk with</span><select id=la></select></label><label><span>Answers</span><select id=lq><option value=quick>Quick</option><option value=careful>Careful, takes longer</option></select></label>
+<label id=lt><span>You speak</span><select id=ly></select></label><label id=lu><span>Voice</span><select id=lv></select></label>
 <div id=le><button id=lz>Start a new conversation</button><span></span><button id=lx>Done</button></div></div></div>
 <div id=k><div><div id=r></div><div id=f><select id=a aria-label="Talk with"></select><textarea id=q rows=1 enterkeyhint=send placeholder="Say what you want"></textarea><button id=y></button><button id=u><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class=x d="M4 3l16 18"/></svg></button><button id=m>voice</button><button id=go>send</button></div>
 <button id=ok>Keep</button><button id=no>Back to mine</button></div></div><script>var INK=%(mine)s;</script><script>
@@ -2107,7 +2108,7 @@ function shrunk(w,l){ // a browser asking for the desktop site lays out 980 pixe
  var v=W.visualViewport?W.visualViewport.scale:1;return w>900&&v<.95&&v<l-.01?v:l}
 function settle(){if(frame){W.cancelAnimationFrame(frame);frame=0;todo()}settled()} // a key moves the slider and leaves it in one go
 function settled(){mine[kind]={size:size,wide:wide};send({'do':'size',kind:kind,size:size,wide:wide})}
-function sizing(on){if(on){stop();models()}D.body.classList[on?'add':'remove']('sizing')}
+function sizing(on){if(on){stop();models();mouths()}D.body.classList[on?'add':'remove']('sizing')}
 
 // ---- the other settings: whom to talk with, and how. texink keeps them; the lists come from claude and codex themselves
 function models(){ // what is known at once, and then, after some seconds once a day, what they say now
@@ -2355,16 +2356,29 @@ function obey(s,lead){ // a few words are for the page itself; only when they ar
  else{$('q').value=joined(lead,s);ask()}}
 function plain(s){ // LaTeX as one would read it out
  return s.replace(/(^|[^\\])%.*/g,'$1').replace(/\\(label|cite[a-z]*|index)\*?(\[[^\]]*\])*\{[^}]*\}/g,'').replace(/\\(begin|end)\{[^}]*\}/g,'').replace(/\\[a-zA-Z]+\*?/g,' ').replace(/\\(.)/g,'$1').replace(/``|''/g,'"').replace(/---?/g,', ').replace(/[{}$~^_&]/g,' ').replace(/\s+/g,' ').replace(/ ([.,;:!?])/g,'$1')}
-function speak(s,lang){ // sentence by sentence: browsers lose their voice in long ones
- var y=W.speechSynthesis,parts=(s||'').match(/[^.!?…]+[.!?…]*["')\]]*\s*/g)||[],i=0,t;
- hush();t=turn;if(!chat||!y||!W.SpeechSynthesisUtterance||!parts.length){listen();return}
+// the voices are the browser's; which one reads is kept in it, for each language
+function stem(l){return(l||'').toLowerCase().split(/[-_]/)[0]}
+function voices(l){var y=W.speechSynthesis,a=y&&y.getVoices&&y.getVoices()||[],r=[],i;for(i=0;i<a.length;i++)if(stem(a[i].lang)===stem(l))r.push(a[i]);return r}
+function reader(l){var k=keep('inkRead.'+stem(l));return k&&voices(l).filter(function(v){return v.voiceURI===k})[0]||null}
+function mouths(){
+ function put(e,h,v){if(e.was!==h){e.was=h;e.innerHTML=h}e.value=v}
+ function option(v,t){return'<option value="'+esc(v)+'">'+esc(t)+'</option>'}
+ var t=tongue(),l=tongues(),a=voices(t),r=reader(t);$('lu').style.display=ears()&&W.speechSynthesis?'':'none';$('lt').style.display=ears()&&l.length>1?'':'none';
+ put($('ly'),l.map(function(x){var n=x;try{n=new Intl.DisplayNames([x],{type:'language'}).of(x.slice(0,2))}catch(e){}return option(x,n.charAt(0).toUpperCase()+n.slice(1))}).join(''),t);
+ put($('lv'),option('',a.length?"The browser's usual voice":'The browser offers no choice')+a.map(function(v){return option(v.voiceURI,v.name+(v.localService===false?', uses the internet':''))}).join(''),r?r.voiceURI:'');$('lv').disabled=!a.length}
+function sample(){var l=tongue();speak({en:'This is how I will read to you.',pl:'Tak będę ci czytać.',de:'So werde ich dir vorlesen.',fr:'Voici comment je te ferai la lecture.',es:'Así te voy a leer.',it:'Ecco come leggerò per te.'}[stem(l)]||'1, 2, 3.',l,true)}
+function speak(s,lang,anyway){ // sentence by sentence: browsers lose their voice in long ones
+ var y=W.speechSynthesis,parts=(s||'').match(/[^.!?…]+[.!?…]*["')\]]*\s*/g)||[],i=0,t,v=reader(lang||tongue());
+ hush();t=turn;if(!(chat||anyway)||!y||!W.SpeechSynthesisUtterance||!parts.length){listen();return}
  deaf();speaking=true;signs();next();
  function next(){
   if(t!==turn)return;W.clearTimeout(watch);
   if(i>=parts.length){speaking=false;listen();signs();return}
   var u=mouth=new W.SpeechSynthesisUtterance(parts[i++]),once=false;
   function on(){if(once)return;once=true;next()}
-  u.lang=lang||tongue();u.onend=u.onerror=on;watch=W.setTimeout(on,4000+u.text.length*130);y.speak(u)}}
+  u.lang=lang||tongue();if(v){u.voice=v;u.lang=v.lang}u.onend=on;
+  u.onerror=function(){if(v&&t===turn&&!once){once=true;v=null;i--;next()}else on()}; // such as one that needs the internet, without it: the usual voice reads on
+  watch=W.setTimeout(on,4000+u.text.length*130);y.speak(u)}}
 
 // ---- hands
 function mark(){ // on a phone the mark goes away a moment before the tap arrives
@@ -2403,6 +2417,8 @@ W.addEventListener('scroll',function(){W.clearTimeout(resting);resting=W.setTime
 tap('sv',function(){save(false)});tap('t',begin);
 tap('go',ask);tap('ok',function(){end(true)});tap('no',function(){end(false)});tap('m',function(){if(speaking){hush();listen();signs();return}if(!chat&&muted)mute(false);voice(!chat);keep('inkVoice',chat?'1':'')});tap('u',function(){mute(!muted)}); // a tap while it speaks: your turn
 tap('y',function(){var l=tongues();keep('inkTongue',l[(l.indexOf(tongue())+1)%l.length]);voice(true)});
+$('ly').addEventListener('change',function(){keep('inkTongue',$('ly').value);mouths();signs()});$('lv').addEventListener('change',function(){keep('inkRead.'+stem(tongue()),$('lv').value);sample()});
+if(W.speechSynthesis)W.speechSynthesis.onvoiceschanged=mouths; // browsers find their voices a moment after the page has opened
 ['la','a'].forEach(function(i){$(i).addEventListener('change',function(){choose({talk:$(i).value})})});$('lq').addEventListener('change',function(){choose({answers:$('lq').value})});
 tap('lz',function(){send({'do':'fresh'},function(r){sizing(false);say(r.ok?'The next Talk starts from nothing':r.why)})});
 $('q').addEventListener('input',function(){if(chat&&!muted)voice(false);grow($('q'))}); // typing: then by hand, unless the microphone is off anyway

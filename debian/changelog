@@ -1,3 +1,10 @@
+texink (0.10.1) noble; urgency=medium
+
+  * Choose the voice that reads aloud, and the language you speak, in the
+    page's Settings. A voice that fails gives way to the browser's usual one.
+
+ -- Michał Karpowicz <21291408+mkarpowi@users.noreply.github.com>  Wed, 23 Dec 2026 22:30:11 +0100
+
 texink (0.10.0) noble; urgency=medium
 
   * Settings, with ^L or a tap on the last line, on the page, or as
